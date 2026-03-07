@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -95,32 +94,12 @@ func firstPositionalArg(args []string) string {
 	return ""
 }
 
-func getSocketPath(args []string) string {
-	if s := os.Getenv("SHUSH_SOCKET"); s != "" {
-		return strings.TrimSpace(s)
-	}
-	// Extract --socket from args (flag package stops at first non-flag)
-	for i := 0; i < len(args); i++ {
-		if args[i] == "--socket" && i+1 < len(args) {
-			return args[i+1]
-		}
-		if strings.HasPrefix(args[i], "--socket=") {
-			return strings.TrimPrefix(args[i], "--socket=")
-		}
-	}
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return filepath.Join(os.Getenv("HOME"), ".config", "shush", "agent.sock")
-	}
-	return filepath.Join(dir, "shush", "agent.sock")
-}
-
 func runServe(args []string) {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	socket := fs.String("socket", "", "socket path")
 	_ = fs.Parse(args)
 	if *socket == "" {
-		*socket = getSocketPath(nil)
+		*socket = shush.ResolveSocketPath(nil)
 	}
 	if err := shush.Serve(*socket, os.Stderr); err != nil {
 		fmt.Fprintf(os.Stderr, "shush serve: %v\n", err)
@@ -129,7 +108,7 @@ func runServe(args []string) {
 }
 
 func runStart(args []string) {
-	socket := getSocketPath(args)
+	socket := shush.ResolveSocketPath(args)
 	if err := shush.StartProcess(socket, nil); err != nil {
 		fmt.Fprintf(os.Stderr, "shush start: %v\n", err)
 		os.Exit(1)
@@ -138,7 +117,7 @@ func runStart(args []string) {
 }
 
 func runStop(args []string) {
-	socket := getSocketPath(args)
+	socket := shush.ResolveSocketPath(args)
 	if err := shush.Stop(socket); err != nil {
 		fmt.Fprintf(os.Stderr, "shush stop: %v\n", err)
 		os.Exit(1)
@@ -146,7 +125,7 @@ func runStop(args []string) {
 }
 
 func runStatus(args []string) {
-	socket := getSocketPath(args)
+	socket := shush.ResolveSocketPath(args)
 	if err := shush.Ping(socket); err != nil {
 		fmt.Fprintf(os.Stderr, "shush agent not running at %s\n", socket)
 		os.Exit(1)
@@ -160,7 +139,7 @@ func runSet(args []string) {
 	secretFlag := fs.String("secret", "", "secret value (default: read from stdin)")
 	_ = fs.Parse(filterSocketArgs(args))
 
-	sock := getSocketPath(args)
+	sock := shush.ResolveSocketPath(args)
 	key := firstPositionalArg(args)
 	if key == "" {
 		fmt.Fprintln(os.Stderr, "shush set: key is required")
@@ -193,7 +172,7 @@ func runSet(args []string) {
 func runGet(args []string) {
 	_ = flag.NewFlagSet("get", flag.ExitOnError).Parse(filterSocketArgs(args))
 
-	sock := getSocketPath(args)
+	sock := shush.ResolveSocketPath(args)
 	key := firstPositionalArg(args)
 	if key == "" {
 		fmt.Fprintln(os.Stderr, "shush get: key is required")
@@ -216,7 +195,7 @@ func runGet(args []string) {
 func runClear(args []string) {
 	_ = flag.NewFlagSet("clear", flag.ExitOnError).Parse(filterSocketArgs(args))
 
-	sock := getSocketPath(args)
+	sock := shush.ResolveSocketPath(args)
 	key := firstPositionalArg(args)
 	if key == "" {
 		fmt.Fprintln(os.Stderr, "shush clear: key is required")
@@ -231,7 +210,7 @@ func runClear(args []string) {
 }
 
 func runClearAll(args []string) {
-	socket := getSocketPath(args)
+	socket := shush.ResolveSocketPath(args)
 	if err := shush.ClearAll(socket); err != nil {
 		fmt.Fprintf(os.Stderr, "shush clear-all: %v\n", err)
 		os.Exit(1)
@@ -266,7 +245,7 @@ func runTokenCreate(args []string) {
 	maxUses := fs.Int("max-uses", 8, "max use count")
 	_ = fs.Parse(argsForFlags)
 
-	sock := getSocketPath(args)
+	sock := shush.ResolveSocketPath(args)
 
 	scanner := bufio.NewScanner(os.Stdin)
 	var secret string
@@ -287,7 +266,7 @@ func runTokenCreate(args []string) {
 }
 
 func runTokenResolve(args []string) {
-	sock := getSocketPath(args)
+	sock := shush.ResolveSocketPath(args)
 	// Extract token (first non-flag arg; flag pkg stops at first non-flag)
 	var token string
 	for i := 0; i < len(args); i++ {
@@ -317,11 +296,11 @@ func runTokenResolve(args []string) {
 }
 
 func runSocket(args []string) {
-	fmt.Println(getSocketPath(args))
+	fmt.Println(shush.ResolveSocketPath(args))
 }
 
 func runEnv(args []string) {
-	socket := getSocketPath(args)
+	socket := shush.ResolveSocketPath(args)
 	fmt.Printf("export SHUSH_SOCKET=%q\n", socket)
 }
 
@@ -330,7 +309,7 @@ func runRun(args []string) {
 	envVar := fs.String("env", "SHUSH_SECRET", "environment variable name for secret")
 	_ = fs.Parse(filterSocketArgs(args))
 
-	sock := getSocketPath(args)
+	sock := shush.ResolveSocketPath(args)
 	rest := fs.Args()
 	if len(rest) < 2 {
 		fmt.Fprintln(os.Stderr, "shush run: key and command required")

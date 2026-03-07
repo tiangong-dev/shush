@@ -370,6 +370,38 @@ func TestClientDefaultTTL(t *testing.T) {
 	}
 }
 
+func TestResolveSocketPathPrefersFlag(t *testing.T) {
+	t.Setenv("SHUSH_SOCKET", "/tmp/from-env.sock")
+	got := ResolveSocketPath([]string{"status", "--socket", "/tmp/from-flag.sock"})
+	if got != "/tmp/from-flag.sock" {
+		t.Fatalf("expected socket from flag, got %q", got)
+	}
+}
+
+func TestResolveSocketPathFlagEqualsForm(t *testing.T) {
+	t.Setenv("SHUSH_SOCKET", "/tmp/from-env.sock")
+	got := ResolveSocketPath([]string{"status", "--socket=/tmp/from-flag-eq.sock"})
+	if got != "/tmp/from-flag-eq.sock" {
+		t.Fatalf("expected socket from --socket=, got %q", got)
+	}
+}
+
+func TestResolveSocketPathUsesEnv(t *testing.T) {
+	t.Setenv("SHUSH_SOCKET", "/tmp/from-env.sock")
+	got := ResolveSocketPath([]string{"status"})
+	if got != "/tmp/from-env.sock" {
+		t.Fatalf("expected socket from env, got %q", got)
+	}
+}
+
+func TestResolveSocketPathUsesDefault(t *testing.T) {
+	t.Setenv("SHUSH_SOCKET", "")
+	got := ResolveSocketPath(nil)
+	if got != DefaultSocketPath() {
+		t.Fatalf("expected default socket path %q, got %q", DefaultSocketPath(), got)
+	}
+}
+
 func TestGetOnDeadSocket(t *testing.T) {
 	t.Parallel()
 
