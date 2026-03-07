@@ -243,6 +243,9 @@ func runTokenCreate(args []string) {
 	fs := flag.NewFlagSet("token create", flag.ExitOnError)
 	ttl := fs.Duration("ttl", 2*time.Minute, "token TTL")
 	maxUses := fs.Int("max-uses", 8, "max use count")
+	bindPID := fs.Int("bind-pid", 0, "bind token to peer process PID")
+	bindProcessStartTime := fs.Int64("bind-process-start-time", 0, "bind token to peer process start time")
+	singleUseShort := fs.Bool("single-use-short", false, "use single-use short-lived template")
 	_ = fs.Parse(argsForFlags)
 
 	sock := shush.ResolveSocketPath(args)
@@ -257,7 +260,19 @@ func runTokenCreate(args []string) {
 		os.Exit(1)
 	}
 
-	token, _, err := shush.RegisterToken(sock, secret, *ttl, *maxUses)
+	opts := shush.TokenOptions{
+		TTL:                  *ttl,
+		MaxUses:              *maxUses,
+		BindPID:              *bindPID,
+		BindProcessStartTime: *bindProcessStartTime,
+	}
+	if *singleUseShort {
+		short := shush.NewShortLivedSingleUseTokenOptions()
+		opts.TTL = short.TTL
+		opts.MaxUses = short.MaxUses
+	}
+
+	token, _, err := shush.RegisterTokenWithOptions(sock, secret, opts)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "shush token create: %v\n", err)
 		os.Exit(1)
@@ -384,7 +399,7 @@ Usage:
   shush clear-all [--socket <path>]
       Clear all cached secrets and tokens
 
-  shush token create [--socket <path>] [--ttl <d>] [--max-uses <n>]
+  shush token create [--socket <path>] [--ttl <d>] [--max-uses <n>] [--bind-pid <pid>] [--bind-process-start-time <ticks>] [--single-use-short]
       Create one-time token (secret from stdin)
 
   shush token resolve <token> [--socket <path>]

@@ -256,6 +256,129 @@ func TestTokenLifecycle(t *testing.T) {
 	}
 }
 
+func TestTokenLifecycleWithPIDBinding(t *testing.T) {
+	t.Parallel()
+
+	socketPath := startTestAgent(t)
+	token, cleanup, err := RegisterTokenWithOptions(socketPath, "pid-secret", TokenOptions{
+		TTL:     2 * time.Second,
+		MaxUses: 2,
+		BindPID: os.Getpid(),
+	})
+	if err != nil {
+		t.Fatalf("RegisterTokenWithOptions: %v", err)
+	}
+	defer cleanup()
+
+	secret, err := ResolveToken(socketPath, token)
+	if err != nil {
+		t.Fatalf("ResolveToken: %v", err)
+	}
+	if secret != "pid-secret" {
+		t.Fatalf("unexpected secret: %q", secret)
+	}
+
+	token2, cleanup2, err := RegisterTokenWithOptions(socketPath, "pid-secret-2", TokenOptions{
+		TTL:     2 * time.Second,
+		MaxUses: 1,
+		BindPID: os.Getpid() + 1000000,
+	})
+	if err != nil {
+		t.Fatalf("RegisterTokenWithOptions (mismatch): %v", err)
+	}
+	defer cleanup2()
+
+	_, err = ResolveToken(socketPath, token2)
+	if err == nil || !strings.Contains(err.Error(), "not found or expired") {
+		t.Fatalf("expected pid-bound token mismatch error, got %v", err)
+	}
+}
+
+func TestTokenLifecycleWithPIDAndStartTimeBinding(t *testing.T) {
+	t.Parallel()
+
+	currentStartTime, err := ProcessStartTime(os.Getpid())
+	if err != nil {
+		t.Skipf("ProcessStartTime unavailable: %v", err)
+	}
+
+	socketPath := startTestAgent(t)
+	token, cleanup, err := RegisterTokenWithOptions(socketPath, "bound-secret", TokenOptions{
+		TTL:                  2 * time.Second,
+		MaxUses:              2,
+		BindPID:              os.Getpid(),
+		BindProcessStartTime: currentStartTime,
+	})
+	if err != nil {
+		t.Fatalf("RegisterTokenWithOptions: %v", err)
+	}
+	defer cleanup()
+
+	secret, err := ResolveToken(socketPath, token)
+	if err != nil {
+		t.Fatalf("ResolveToken: %v", err)
+	}
+	if secret != "bound-secret" {
+		t.Fatalf("unexpected secret: %q", secret)
+	}
+
+	badToken, badCleanup, err := RegisterTokenWithOptions(socketPath, "bad-bound", TokenOptions{
+		TTL:                  2 * time.Second,
+		MaxUses:              1,
+		BindPID:              os.Getpid(),
+		BindProcessStartTime: currentStartTime + 1,
+	})
+	if err != nil {
+		t.Fatalf("RegisterTokenWithOptions (bad start time): %v", err)
+	}
+	defer badCleanup()
+
+	_, err = ResolveToken(socketPath, badToken)
+	if err == nil || !strings.Contains(err.Error(), "not found or expired") {
+		t.Fatalf("expected start-time-bound token mismatch error, got %v", err)
+	}
+}
+
+func TestRegisterTokenWithOptionsValidation(t *testing.T) {
+	t.Parallel()
+
+	socketPath := startTestAgent(t)
+
+	_, _, err := RegisterTokenWithOptions(socketPath, "secret", TokenOptions{
+		BindProcessStartTime: 123,
+	})
+	if err == nil || !strings.Contains(err.Error(), "bind_pid is required") {
+		t.Fatalf("expected bind_pid validation error, got %v", err)
+	}
+}
+
+func TestNewPIDBoundTokenOptions(t *testing.T) {
+	t.Parallel()
+
+	opts, err := NewPIDBoundTokenOptions(os.Getpid(), 5*time.Second, 3)
+	if err != nil {
+		t.Fatalf("NewPIDBoundTokenOptions: %v", err)
+	}
+	if opts.BindPID != os.Getpid() {
+		t.Fatalf("expected BindPID %d, got %d", os.Getpid(), opts.BindPID)
+	}
+	if opts.BindProcessStartTime <= 0 {
+		t.Fatalf("expected positive BindProcessStartTime, got %d", opts.BindProcessStartTime)
+	}
+}
+
+func TestNewShortLivedSingleUseTokenOptions(t *testing.T) {
+	t.Parallel()
+
+	opts := NewShortLivedSingleUseTokenOptions()
+	if opts.MaxUses != 1 {
+		t.Fatalf("expected MaxUses 1, got %d", opts.MaxUses)
+	}
+	if opts.TTL <= 0 {
+		t.Fatalf("expected positive TTL, got %v", opts.TTL)
+	}
+}
+
 func TestTokenExpiration(t *testing.T) {
 	t.Parallel()
 

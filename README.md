@@ -83,6 +83,12 @@ shush clear-all
 # Create token (secret from stdin)
 echo "password" | shush token create [--ttl 2m] [--max-uses 8]
 
+# Create token bound to specific process instance
+echo "password" | shush token create --bind-pid <pid> --bind-process-start-time <startTicks>
+
+# Single-use + short-lived template
+echo "password" | shush token create --single-use-short
+
 # Resolve token and print secret
 shush token resolve <token>
 ```
@@ -139,6 +145,16 @@ defer cleanup()
 
 // Consume from another process
 secret, err := shush.ResolveToken("/tmp/my-agent.sock", token)
+
+// Register a token bound to a specific process instance
+opts, _ := shush.NewPIDBoundTokenOptions(sshPID, 15*time.Second, 1)
+token2, cleanup2, err := shush.RegisterTokenWithOptions("/tmp/my-agent.sock", "password123", opts)
+defer cleanup2()
+
+// Or start from a secure single-use short-lived template
+short := shush.NewShortLivedSingleUseTokenOptions()
+token3, cleanup3, err := shush.RegisterTokenWithOptions("/tmp/my-agent.sock", "password123", short)
+defer cleanup3()
 ```
 
 ### Embed in your own CLI

@@ -83,6 +83,12 @@ shush clear-all
 # 创建 token（密钥从 stdin 读取）
 echo "password" | shush token create [--ttl 2m] [--max-uses 8]
 
+# 创建绑定到指定进程实例的 token
+echo "password" | shush token create --bind-pid <pid> --bind-process-start-time <startTicks>
+
+# 使用“单次 + 短 TTL”模板
+echo "password" | shush token create --single-use-short
+
 # 解析 token 并输出密钥
 shush token resolve <token>
 ```
@@ -139,6 +145,16 @@ defer cleanup()
 
 // 从另一个进程消费
 secret, err := shush.ResolveToken("/tmp/my-agent.sock", token)
+
+// 注册一个绑定到指定进程实例的 token
+opts, _ := shush.NewPIDBoundTokenOptions(sshPID, 15*time.Second, 1)
+token2, cleanup2, err := shush.RegisterTokenWithOptions("/tmp/my-agent.sock", "password123", opts)
+defer cleanup2()
+
+// 或从“单次 + 短 TTL”模板开始
+short := shush.NewShortLivedSingleUseTokenOptions()
+token3, cleanup3, err := shush.RegisterTokenWithOptions("/tmp/my-agent.sock", "password123", short)
+defer cleanup3()
 ```
 
 ### 嵌入你自己的 CLI 工具

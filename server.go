@@ -120,6 +120,9 @@ func handleConn(conn net.Conn, state *agentState, stopFn func()) {
 		})
 		return
 	}
+	if peerPID, err := socketPeerPID(conn); err == nil {
+		req.PeerPID = peerPID
+	}
 
 	resp := state.apply(req)
 	_ = encoder.Encode(resp)
@@ -285,6 +288,15 @@ func (s *agentState) handleSetToken(req request) response {
 	if req.MaxUses <= 0 {
 		return response{OK: false, Error: "max_uses must be positive"}
 	}
+	if req.BindPID < 0 {
+		return response{OK: false, Error: "bind_pid must not be negative"}
+	}
+	if req.BindProcessStartTime < 0 {
+		return response{OK: false, Error: "bind_process_start_time must not be negative"}
+	}
+	if req.BindProcessStartTime > 0 && req.BindPID <= 0 {
+		return response{OK: false, Error: "bind_pid is required when bind_process_start_time is set"}
+	}
 
 	secret, err := base64.StdEncoding.DecodeString(req.SecretB64)
 	if err != nil || len(secret) == 0 {
@@ -298,9 +310,11 @@ func (s *agentState) handleSetToken(req request) response {
 		Wipe(old.secret)
 	}
 	s.tokenEntries[token] = tokenEntry{
-		secret:    secret,
-		expiresAt: req.ExpiresAt,
-		remaining: req.MaxUses,
+		secret:               secret,
+		expiresAt:            req.ExpiresAt,
+		remaining:            req.MaxUses,
+		bindPID:              req.BindPID,
+		bindProcessStartTime: req.BindProcessStartTime,
 	}
 	return response{OK: true}
 }
@@ -322,6 +336,17 @@ func (s *agentState) handleGetToken(req request) response {
 		Wipe(te.secret)
 		delete(s.tokenEntries, token)
 		return response{OK: true, Found: false}
+	}
+	if te.bindPID > 0 {
+		if req.PeerPID <= 0 || req.PeerPID != te.bindPID {
+			return response{OK: true, Found: false}
+		}
+		if te.bindProcessStartTime > 0 {
+			startTime, err := ProcessStartTime(req.PeerPID)
+			if err != nil || startTime != te.bindProcessStartTime {
+				return response{OK: true, Found: false}
+			}
+		}
 	}
 
 	secretCopy := append([]byte(nil), te.secret...)
