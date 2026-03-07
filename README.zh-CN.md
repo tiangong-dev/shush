@@ -210,6 +210,10 @@ shush.Stop(socketPath)               // 停止 agent
 shush.StartProcess(socketPath, nil)  // 后台启动 agent
 shush.ResolveSocketPath(os.Args[1:]) // 按 flag/env/default 解析 socket
 shush.DefaultSocketPath()            // 获取默认 socket 路径
+shush.ResolveSocketPathWithOptions(os.Args[1:], shush.SocketPathResolveOptions{
+    EnvKeys:     []string{"ONESSH_SOCKET", "SHUSH_SOCKET"},
+    DefaultPath: "/tmp/onessh-agent.sock",
+}) // 自定义 env/default 的 app-aware 解析
 shush.Wipe(secretBytes)              // 对字节切片做清零
 ```
 

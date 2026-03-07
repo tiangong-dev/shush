@@ -210,6 +210,10 @@ shush.Stop(socketPath)              // stop the agent
 shush.StartProcess(socketPath, nil) // start agent in background
 shush.ResolveSocketPath(os.Args[1:])// resolve socket from flag/env/default
 shush.DefaultSocketPath()           // return default socket path
+shush.ResolveSocketPathWithOptions(os.Args[1:], shush.SocketPathResolveOptions{
+    EnvKeys:     []string{"ONESSH_SOCKET", "SHUSH_SOCKET"},
+    DefaultPath: "/tmp/onessh-agent.sock",
+}) // app-aware resolver with custom env/default
 shush.Wipe(secretBytes)             // zero out a byte slice
 ```
 

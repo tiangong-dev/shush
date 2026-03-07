@@ -793,6 +793,40 @@ func TestResolveSocketPathUsesDefault(t *testing.T) {
 	}
 }
 
+func TestResolveSocketPathWithOptionsPrefersFlag(t *testing.T) {
+	t.Setenv("ONESSH_SOCKET", "/tmp/from-onessh-env.sock")
+	got := ResolveSocketPathWithOptions([]string{"status", "--socket", "/tmp/from-flag.sock"}, SocketPathResolveOptions{
+		EnvKeys:     []string{"ONESSH_SOCKET", "SHUSH_SOCKET"},
+		DefaultPath: "/tmp/custom-default.sock",
+	})
+	if got != "/tmp/from-flag.sock" {
+		t.Fatalf("expected socket from flag, got %q", got)
+	}
+}
+
+func TestResolveSocketPathWithOptionsUsesCustomEnvPriority(t *testing.T) {
+	t.Setenv("ONESSH_SOCKET", "/tmp/from-onessh-env.sock")
+	t.Setenv("SHUSH_SOCKET", "/tmp/from-shush-env.sock")
+	got := ResolveSocketPathWithOptions(nil, SocketPathResolveOptions{
+		EnvKeys: []string{"ONESSH_SOCKET", "SHUSH_SOCKET"},
+	})
+	if got != "/tmp/from-onessh-env.sock" {
+		t.Fatalf("expected socket from first configured env key, got %q", got)
+	}
+}
+
+func TestResolveSocketPathWithOptionsUsesCustomDefaultPath(t *testing.T) {
+	t.Setenv("ONESSH_SOCKET", "")
+	t.Setenv("SHUSH_SOCKET", "")
+	got := ResolveSocketPathWithOptions(nil, SocketPathResolveOptions{
+		EnvKeys:     []string{"ONESSH_SOCKET", "SHUSH_SOCKET"},
+		DefaultPath: "/tmp/custom-default.sock",
+	})
+	if got != "/tmp/custom-default.sock" {
+		t.Fatalf("expected custom default socket path, got %q", got)
+	}
+}
+
 func TestGetOnDeadSocket(t *testing.T) {
 	t.Parallel()
 
