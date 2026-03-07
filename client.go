@@ -105,6 +105,37 @@ func (c *Client) Clear() error {
 	return nil
 }
 
+// ClearPrefix removes cached secrets whose keys start with the provided prefix.
+func (c *Client) ClearPrefix(prefix string) error {
+	if !c.IsEnabled() {
+		return nil
+	}
+	if strings.TrimSpace(prefix) == "" {
+		return nil
+	}
+	_, err := c.do(request{
+		Action:    actionClear,
+		KeyPrefix: prefix,
+	})
+	return err
+}
+
+// ClearByKeyPattern removes cached secrets by glob pattern.
+// Pattern syntax follows path.Match semantics.
+func (c *Client) ClearByKeyPattern(pattern string) error {
+	if !c.IsEnabled() {
+		return nil
+	}
+	if strings.TrimSpace(pattern) == "" {
+		return nil
+	}
+	_, err := c.do(request{
+		Action:     actionClear,
+		KeyPattern: pattern,
+	})
+	return err
+}
+
 func (c *Client) do(req request) (response, error) {
 	conn, err := net.DialTimeout("unix", c.SocketPath, DefaultDialTimeout)
 	if err != nil {
@@ -217,6 +248,18 @@ func ClearAll(socketPath string) error {
 	}
 	_, err := client.do(request{Action: actionClearToken})
 	return err
+}
+
+// ClearPrefix removes all cached secrets whose keys start with the prefix.
+func ClearPrefix(socketPath, prefix string) error {
+	client := &Client{SocketPath: socketPath}
+	return client.ClearPrefix(prefix)
+}
+
+// ClearByKeyPattern removes all cached secrets matching the glob pattern.
+func ClearByKeyPattern(socketPath, pattern string) error {
+	client := &Client{SocketPath: socketPath}
+	return client.ClearByKeyPattern(pattern)
 }
 
 // StartProcess starts an agent server in a background process.

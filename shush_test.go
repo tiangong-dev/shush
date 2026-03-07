@@ -90,6 +90,101 @@ func TestSetGetClear(t *testing.T) {
 	}
 }
 
+func TestClearPrefix(t *testing.T) {
+	t.Parallel()
+
+	socketPath := startTestAgent(t)
+	nsA := NewClient(socketPath, "ns:alpha", time.Minute)
+	nsB := NewClient(socketPath, "ns:beta", time.Minute)
+	other := NewClient(socketPath, "other:key", time.Minute)
+
+	if err := nsA.Set([]byte("secret-a")); err != nil {
+		t.Fatalf("nsA.Set: %v", err)
+	}
+	if err := nsB.Set([]byte("secret-b")); err != nil {
+		t.Fatalf("nsB.Set: %v", err)
+	}
+	if err := other.Set([]byte("secret-other")); err != nil {
+		t.Fatalf("other.Set: %v", err)
+	}
+
+	if err := ClearPrefix(socketPath, "ns:"); err != nil {
+		t.Fatalf("ClearPrefix: %v", err)
+	}
+
+	gotA, okA, err := nsA.Get()
+	if err != nil {
+		t.Fatalf("nsA.Get: %v", err)
+	}
+	if okA || len(gotA) != 0 {
+		t.Fatalf("expected ns:alpha to be cleared")
+	}
+
+	gotB, okB, err := nsB.Get()
+	if err != nil {
+		t.Fatalf("nsB.Get: %v", err)
+	}
+	if okB || len(gotB) != 0 {
+		t.Fatalf("expected ns:beta to be cleared")
+	}
+
+	gotOther, okOther, err := other.Get()
+	if err != nil {
+		t.Fatalf("other.Get: %v", err)
+	}
+	if !okOther || string(gotOther) != "secret-other" {
+		t.Fatalf("expected other key to remain")
+	}
+}
+
+func TestClearByKeyPattern(t *testing.T) {
+	t.Parallel()
+
+	socketPath := startTestAgent(t)
+	deployA := NewClient(socketPath, "repo:1:deploy", time.Minute)
+	deployB := NewClient(socketPath, "repo:2:deploy", time.Minute)
+	token := NewClient(socketPath, "repo:1:token", time.Minute)
+
+	if err := deployA.Set([]byte("a")); err != nil {
+		t.Fatalf("deployA.Set: %v", err)
+	}
+	if err := deployB.Set([]byte("b")); err != nil {
+		t.Fatalf("deployB.Set: %v", err)
+	}
+	if err := token.Set([]byte("token")); err != nil {
+		t.Fatalf("token.Set: %v", err)
+	}
+
+	if err := ClearByKeyPattern(socketPath, "repo:*:deploy"); err != nil {
+		t.Fatalf("ClearByKeyPattern: %v", err)
+	}
+
+	gotA, okA, _ := deployA.Get()
+	if okA || len(gotA) != 0 {
+		t.Fatalf("expected repo:1:deploy to be cleared")
+	}
+	gotB, okB, _ := deployB.Get()
+	if okB || len(gotB) != 0 {
+		t.Fatalf("expected repo:2:deploy to be cleared")
+	}
+	gotToken, okToken, err := token.Get()
+	if err != nil {
+		t.Fatalf("token.Get: %v", err)
+	}
+	if !okToken || string(gotToken) != "token" {
+		t.Fatalf("expected non-matching key to remain")
+	}
+}
+
+func TestClearByKeyPatternInvalid(t *testing.T) {
+	t.Parallel()
+
+	socketPath := startTestAgent(t)
+	if err := ClearByKeyPattern(socketPath, "[invalid"); err == nil {
+		t.Fatalf("expected invalid pattern error")
+	}
+}
+
 func TestKeyIsolation(t *testing.T) {
 	t.Parallel()
 

@@ -27,12 +27,14 @@ const (
 )
 
 type request struct {
-	Action    string `json:"action"`
-	Key       string `json:"key,omitempty"`
-	SecretB64 string `json:"secret_b64,omitempty"`
-	ExpiresAt int64  `json:"expires_at,omitempty"`
-	Token     string `json:"token,omitempty"`
-	MaxUses   int    `json:"max_uses,omitempty"`
+	Action     string `json:"action"`
+	Key        string `json:"key,omitempty"`
+	KeyPrefix  string `json:"key_prefix,omitempty"`
+	KeyPattern string `json:"key_pattern,omitempty"`
+	SecretB64  string `json:"secret_b64,omitempty"`
+	ExpiresAt  int64  `json:"expires_at,omitempty"`
+	Token      string `json:"token,omitempty"`
+	MaxUses    int    `json:"max_uses,omitempty"`
 }
 
 type response struct {
