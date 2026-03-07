@@ -167,14 +167,62 @@ func (c *Client) do(req request) (response, error) {
 // RegisterToken registers a one-time-use secret token in the agent.
 // Returns the token string and a cleanup function.
 func RegisterToken(socketPath, secret string, ttl time.Duration, maxUses int) (string, func(), error) {
+	return RegisterTokenWithOptions(socketPath, secret, TokenOptions{
+		TTL:     ttl,
+		MaxUses: maxUses,
+	})
+}
+
+// TokenOptions configures token registration behavior.
+type TokenOptions struct {
+	TTL                  time.Duration
+	MaxUses              int
+	BindPID              int
+	BindProcessStartTime int64
+}
+
+// NewShortLivedSingleUseTokenOptions returns a single-use short-lived template.
+func NewShortLivedSingleUseTokenOptions() TokenOptions {
+	return TokenOptions{
+		TTL:     15 * time.Second,
+		MaxUses: 1,
+	}
+}
+
+// NewPIDBoundTokenOptions builds options bound to a specific process instance.
+func NewPIDBoundTokenOptions(pid int, ttl time.Duration, maxUses int) (TokenOptions, error) {
+	startTime, err := ProcessStartTime(pid)
+	if err != nil {
+		return TokenOptions{}, err
+	}
+	return TokenOptions{
+		TTL:                  ttl,
+		MaxUses:              maxUses,
+		BindPID:              pid,
+		BindProcessStartTime: startTime,
+	}, nil
+}
+
+// RegisterTokenWithOptions registers a token with optional binding constraints.
+// Returns the token string and a cleanup function.
+func RegisterTokenWithOptions(socketPath, secret string, opts TokenOptions) (string, func(), error) {
 	if strings.TrimSpace(secret) == "" {
 		return "", nil, errors.New("secret must not be empty")
 	}
-	if ttl <= 0 {
-		ttl = defaultTokenTTL
+	if opts.TTL <= 0 {
+		opts.TTL = defaultTokenTTL
 	}
-	if maxUses <= 0 {
-		maxUses = defaultTokenMaxUses
+	if opts.MaxUses <= 0 {
+		opts.MaxUses = defaultTokenMaxUses
+	}
+	if opts.BindPID < 0 {
+		return "", nil, errors.New("bind_pid must not be negative")
+	}
+	if opts.BindProcessStartTime < 0 {
+		return "", nil, errors.New("bind_process_start_time must not be negative")
+	}
+	if opts.BindProcessStartTime > 0 && opts.BindPID <= 0 {
+		return "", nil, errors.New("bind_pid is required when bind_process_start_time is set")
 	}
 
 	if err := startProcess(socketPath, nil); err != nil {
@@ -187,11 +235,13 @@ func RegisterToken(socketPath, secret string, ttl time.Duration, maxUses int) (s
 	}
 	client := &Client{SocketPath: socketPath}
 	_, err = client.do(request{
-		Action:    actionSetToken,
-		Token:     token,
-		SecretB64: base64.StdEncoding.EncodeToString([]byte(secret)),
-		ExpiresAt: time.Now().Add(ttl).Unix(),
-		MaxUses:   maxUses,
+		Action:               actionSetToken,
+		Token:                token,
+		SecretB64:            base64.StdEncoding.EncodeToString([]byte(secret)),
+		ExpiresAt:            time.Now().Add(opts.TTL).Unix(),
+		MaxUses:              opts.MaxUses,
+		BindPID:              opts.BindPID,
+		BindProcessStartTime: opts.BindProcessStartTime,
 	})
 	if err != nil {
 		return "", nil, err

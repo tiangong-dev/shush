@@ -38,3 +38,27 @@ func socketPeerUID(conn net.Conn) (uint32, error) {
 	}
 	return uid, nil
 }
+
+func socketPeerPID(conn net.Conn) (int, error) {
+	sysConn, ok := conn.(syscall.Conn)
+	if !ok {
+		return 0, fmt.Errorf("connection does not expose syscall.Conn")
+	}
+
+	rawConn, err := sysConn.SyscallConn()
+	if err != nil {
+		return 0, err
+	}
+
+	var pid int
+	var controlErr error
+	if err := rawConn.Control(func(fd uintptr) {
+		pid, controlErr = unix.GetsockoptInt(int(fd), unix.SOL_LOCAL, unix.LOCAL_PEERPID)
+	}); err != nil {
+		return 0, err
+	}
+	if controlErr != nil {
+		return 0, controlErr
+	}
+	return pid, nil
+}
