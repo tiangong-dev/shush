@@ -339,6 +339,145 @@ func TestTokenLifecycleWithPIDAndStartTimeBinding(t *testing.T) {
 	}
 }
 
+func TestTokenLifecycleWithParentPIDBinding(t *testing.T) {
+	t.Parallel()
+
+	socketPath := startTestAgent(t)
+	token, cleanup, err := RegisterTokenWithOptions(socketPath, "parent-secret", TokenOptions{
+		TTL:           2 * time.Second,
+		MaxUses:       2,
+		BindParentPID: os.Getppid(),
+	})
+	if err != nil {
+		t.Fatalf("RegisterTokenWithOptions: %v", err)
+	}
+	defer cleanup()
+
+	secret, err := ResolveToken(socketPath, token)
+	if err != nil {
+		t.Fatalf("ResolveToken: %v", err)
+	}
+	if secret != "parent-secret" {
+		t.Fatalf("unexpected secret: %q", secret)
+	}
+
+	badToken, badCleanup, err := RegisterTokenWithOptions(socketPath, "bad-parent-secret", TokenOptions{
+		TTL:           2 * time.Second,
+		MaxUses:       1,
+		BindParentPID: os.Getpid(),
+	})
+	if err != nil {
+		t.Fatalf("RegisterTokenWithOptions (bad parent): %v", err)
+	}
+	defer badCleanup()
+
+	_, err = ResolveToken(socketPath, badToken)
+	if err == nil || !strings.Contains(err.Error(), "not found or expired") {
+		t.Fatalf("expected parent-bound token mismatch error, got %v", err)
+	}
+}
+
+func TestTokenLifecycleWithAncestorPIDBinding(t *testing.T) {
+	t.Parallel()
+
+	socketPath := startTestAgent(t)
+	token, cleanup, err := RegisterTokenWithOptions(socketPath, "ancestor-secret", TokenOptions{
+		TTL:             2 * time.Second,
+		MaxUses:         2,
+		BindAncestorPID: os.Getppid(),
+	})
+	if err != nil {
+		t.Fatalf("RegisterTokenWithOptions: %v", err)
+	}
+	defer cleanup()
+
+	secret, err := ResolveToken(socketPath, token)
+	if err != nil {
+		t.Fatalf("ResolveToken: %v", err)
+	}
+	if secret != "ancestor-secret" {
+		t.Fatalf("unexpected secret: %q", secret)
+	}
+
+	badToken, badCleanup, err := RegisterTokenWithOptions(socketPath, "bad-ancestor-secret", TokenOptions{
+		TTL:             2 * time.Second,
+		MaxUses:         1,
+		BindAncestorPID: os.Getpid() + 1000000,
+	})
+	if err != nil {
+		t.Fatalf("RegisterTokenWithOptions (bad ancestor): %v", err)
+	}
+	defer badCleanup()
+
+	_, err = ResolveToken(socketPath, badToken)
+	if err == nil || !strings.Contains(err.Error(), "not found or expired") {
+		t.Fatalf("expected ancestor-bound token mismatch error, got %v", err)
+	}
+}
+
+func TestTokenLifecycleWithExecutableBinding(t *testing.T) {
+	t.Parallel()
+
+	executablePath, err := ProcessExecutable(os.Getpid())
+	if err != nil {
+		t.Skipf("ProcessExecutable unavailable: %v", err)
+	}
+
+	socketPath := startTestAgent(t)
+	token, cleanup, err := RegisterTokenWithOptions(socketPath, "exe-secret", TokenOptions{
+		TTL:            2 * time.Second,
+		MaxUses:        2,
+		BindExecutable: executablePath,
+	})
+	if err != nil {
+		t.Fatalf("RegisterTokenWithOptions: %v", err)
+	}
+	defer cleanup()
+
+	secret, err := ResolveToken(socketPath, token)
+	if err != nil {
+		t.Fatalf("ResolveToken: %v", err)
+	}
+	if secret != "exe-secret" {
+		t.Fatalf("unexpected secret: %q", secret)
+	}
+
+	badToken, badCleanup, err := RegisterTokenWithOptions(socketPath, "bad-exe-secret", TokenOptions{
+		TTL:            2 * time.Second,
+		MaxUses:        1,
+		BindExecutable: "nonexistent-helper-binary",
+	})
+	if err != nil {
+		t.Fatalf("RegisterTokenWithOptions (bad executable): %v", err)
+	}
+	defer badCleanup()
+
+	_, err = ResolveToken(socketPath, badToken)
+	if err == nil || !strings.Contains(err.Error(), "not found or expired") {
+		t.Fatalf("expected executable-bound token mismatch error, got %v", err)
+	}
+}
+
+func TestProcessInfoCurrentPID(t *testing.T) {
+	t.Parallel()
+
+	parentPID, err := ProcessParentPID(os.Getpid())
+	if err != nil {
+		t.Skipf("ProcessParentPID unavailable: %v", err)
+	}
+	if parentPID != os.Getppid() {
+		t.Fatalf("expected parent pid %d, got %d", os.Getppid(), parentPID)
+	}
+
+	hasAncestor, err := ProcessHasAncestor(os.Getpid(), os.Getppid())
+	if err != nil {
+		t.Skipf("ProcessHasAncestor unavailable: %v", err)
+	}
+	if !hasAncestor {
+		t.Fatalf("expected current process to have parent as ancestor")
+	}
+}
+
 func TestRegisterTokenWithOptionsValidation(t *testing.T) {
 	t.Parallel()
 
@@ -349,6 +488,14 @@ func TestRegisterTokenWithOptionsValidation(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "bind_pid is required") {
 		t.Fatalf("expected bind_pid validation error, got %v", err)
+	}
+
+	_, _, err = RegisterTokenWithOptions(socketPath, "secret", TokenOptions{
+		BindParentPID:   10,
+		BindAncestorPID: 11,
+	})
+	if err == nil || !strings.Contains(err.Error(), "cannot be combined") {
+		t.Fatalf("expected bind parent/ancestor conflict error, got %v", err)
 	}
 }
 
@@ -376,6 +523,42 @@ func TestNewShortLivedSingleUseTokenOptions(t *testing.T) {
 	}
 	if opts.TTL <= 0 {
 		t.Fatalf("expected positive TTL, got %v", opts.TTL)
+	}
+}
+
+func TestNewParentPIDBoundTokenOptions(t *testing.T) {
+	t.Parallel()
+
+	opts := NewParentPIDBoundTokenOptions(1234, 30*time.Second, 2)
+	if opts.BindParentPID != 1234 {
+		t.Fatalf("expected BindParentPID 1234, got %d", opts.BindParentPID)
+	}
+	if opts.MaxUses != 2 {
+		t.Fatalf("expected MaxUses 2, got %d", opts.MaxUses)
+	}
+}
+
+func TestNewAncestorPIDBoundTokenOptions(t *testing.T) {
+	t.Parallel()
+
+	opts := NewAncestorPIDBoundTokenOptions(5678, 30*time.Second, 2)
+	if opts.BindAncestorPID != 5678 {
+		t.Fatalf("expected BindAncestorPID 5678, got %d", opts.BindAncestorPID)
+	}
+	if opts.MaxUses != 2 {
+		t.Fatalf("expected MaxUses 2, got %d", opts.MaxUses)
+	}
+}
+
+func TestNewExecutableBoundTokenOptions(t *testing.T) {
+	t.Parallel()
+
+	opts := NewExecutableBoundTokenOptions("askpass-helper", 20*time.Second, 1)
+	if opts.BindExecutable != "askpass-helper" {
+		t.Fatalf("expected BindExecutable askpass-helper, got %q", opts.BindExecutable)
+	}
+	if opts.MaxUses != 1 {
+		t.Fatalf("expected MaxUses 1, got %d", opts.MaxUses)
 	}
 }
 
@@ -905,6 +1088,20 @@ func TestSetTokenValidation(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "invalid secret_b64") {
 		t.Fatalf("expected invalid secret error, got %v", err)
+	}
+
+	// conflicting parent/ancestor
+	_, err = client.do(request{
+		Action:          actionSetToken,
+		Token:           "tok",
+		SecretB64:       "dGVzdA==",
+		ExpiresAt:       time.Now().Add(time.Minute).Unix(),
+		MaxUses:         1,
+		BindParentPID:   1,
+		BindAncestorPID: 2,
+	})
+	if err == nil || !strings.Contains(err.Error(), "cannot be combined") {
+		t.Fatalf("expected parent/ancestor conflict error, got %v", err)
 	}
 }
 

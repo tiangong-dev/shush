@@ -294,8 +294,20 @@ func (s *agentState) handleSetToken(req request) response {
 	if req.BindProcessStartTime < 0 {
 		return response{OK: false, Error: "bind_process_start_time must not be negative"}
 	}
+	if req.BindParentPID < 0 {
+		return response{OK: false, Error: "bind_parent_pid must not be negative"}
+	}
+	if req.BindAncestorPID < 0 {
+		return response{OK: false, Error: "bind_ancestor_pid must not be negative"}
+	}
 	if req.BindProcessStartTime > 0 && req.BindPID <= 0 {
 		return response{OK: false, Error: "bind_pid is required when bind_process_start_time is set"}
+	}
+	if req.BindParentPID > 0 && req.BindAncestorPID > 0 {
+		return response{OK: false, Error: "bind_parent_pid cannot be combined with bind_ancestor_pid"}
+	}
+	if strings.ContainsAny(req.BindExecutable, "\x00\r\n\t") {
+		return response{OK: false, Error: "bind_executable contains invalid characters"}
 	}
 
 	secret, err := base64.StdEncoding.DecodeString(req.SecretB64)
@@ -315,6 +327,9 @@ func (s *agentState) handleSetToken(req request) response {
 		remaining:            req.MaxUses,
 		bindPID:              req.BindPID,
 		bindProcessStartTime: req.BindProcessStartTime,
+		bindParentPID:        req.BindParentPID,
+		bindAncestorPID:      req.BindAncestorPID,
+		bindExecutable:       strings.TrimSpace(req.BindExecutable),
 	}
 	return response{OK: true}
 }
@@ -348,6 +363,33 @@ func (s *agentState) handleGetToken(req request) response {
 			}
 		}
 	}
+	if te.bindParentPID > 0 {
+		if req.PeerPID <= 0 {
+			return response{OK: true, Found: false}
+		}
+		parentPID, err := ProcessParentPID(req.PeerPID)
+		if err != nil || parentPID != te.bindParentPID {
+			return response{OK: true, Found: false}
+		}
+	}
+	if te.bindAncestorPID > 0 {
+		if req.PeerPID <= 0 {
+			return response{OK: true, Found: false}
+		}
+		hasAncestor, err := ProcessHasAncestor(req.PeerPID, te.bindAncestorPID)
+		if err != nil || !hasAncestor {
+			return response{OK: true, Found: false}
+		}
+	}
+	if te.bindExecutable != "" {
+		if req.PeerPID <= 0 {
+			return response{OK: true, Found: false}
+		}
+		executable, err := ProcessExecutable(req.PeerPID)
+		if err != nil || !matchExecutableBinding(executable, te.bindExecutable) {
+			return response{OK: true, Found: false}
+		}
+	}
 
 	secretCopy := append([]byte(nil), te.secret...)
 	te.remaining--
@@ -363,6 +405,18 @@ func (s *agentState) handleGetToken(req request) response {
 		Found:     true,
 		SecretB64: base64.StdEncoding.EncodeToString(secretCopy),
 	}
+}
+
+func matchExecutableBinding(actualExecutable, bindExecutable string) bool {
+	actual := strings.TrimSpace(actualExecutable)
+	bind := strings.TrimSpace(bindExecutable)
+	if actual == "" || bind == "" {
+		return false
+	}
+	if strings.Contains(bind, "/") {
+		return actual == bind
+	}
+	return filepath.Base(actual) == bind
 }
 
 func (s *agentState) handleClearToken(req request) response {

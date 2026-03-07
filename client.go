@@ -215,6 +215,9 @@ type TokenOptions struct {
 	MaxUses              int
 	BindPID              int
 	BindProcessStartTime int64
+	BindParentPID        int
+	BindAncestorPID      int
+	BindExecutable       string
 	ClientOptions        ClientOptions
 }
 
@@ -240,6 +243,33 @@ func NewPIDBoundTokenOptions(pid int, ttl time.Duration, maxUses int) (TokenOpti
 	}, nil
 }
 
+// NewAncestorPIDBoundTokenOptions builds options bound to a resolver ancestor PID.
+func NewAncestorPIDBoundTokenOptions(ancestorPID int, ttl time.Duration, maxUses int) TokenOptions {
+	return TokenOptions{
+		TTL:             ttl,
+		MaxUses:         maxUses,
+		BindAncestorPID: ancestorPID,
+	}
+}
+
+// NewParentPIDBoundTokenOptions builds options bound to a resolver parent PID.
+func NewParentPIDBoundTokenOptions(parentPID int, ttl time.Duration, maxUses int) TokenOptions {
+	return TokenOptions{
+		TTL:           ttl,
+		MaxUses:       maxUses,
+		BindParentPID: parentPID,
+	}
+}
+
+// NewExecutableBoundTokenOptions builds options bound to a resolver executable.
+func NewExecutableBoundTokenOptions(executable string, ttl time.Duration, maxUses int) TokenOptions {
+	return TokenOptions{
+		TTL:            ttl,
+		MaxUses:        maxUses,
+		BindExecutable: strings.TrimSpace(executable),
+	}
+}
+
 // RegisterTokenWithOptions registers a token with optional binding constraints.
 // Returns the token string and a cleanup function.
 func RegisterTokenWithOptions(socketPath, secret string, opts TokenOptions) (string, func(), error) {
@@ -258,8 +288,20 @@ func RegisterTokenWithOptions(socketPath, secret string, opts TokenOptions) (str
 	if opts.BindProcessStartTime < 0 {
 		return "", nil, errors.New("bind_process_start_time must not be negative")
 	}
+	if opts.BindParentPID < 0 {
+		return "", nil, errors.New("bind_parent_pid must not be negative")
+	}
+	if opts.BindAncestorPID < 0 {
+		return "", nil, errors.New("bind_ancestor_pid must not be negative")
+	}
 	if opts.BindProcessStartTime > 0 && opts.BindPID <= 0 {
 		return "", nil, errors.New("bind_pid is required when bind_process_start_time is set")
+	}
+	if opts.BindParentPID > 0 && opts.BindAncestorPID > 0 {
+		return "", nil, errors.New("bind_parent_pid cannot be combined with bind_ancestor_pid")
+	}
+	if opts.BindExecutable != "" && strings.ContainsAny(opts.BindExecutable, "\x00\r\n\t") {
+		return "", nil, errors.New("bind_executable contains invalid characters")
 	}
 
 	if err := startProcessWithOptions(socketPath, nil, opts.ClientOptions); err != nil {
@@ -282,6 +324,9 @@ func RegisterTokenWithOptions(socketPath, secret string, opts TokenOptions) (str
 		MaxUses:              opts.MaxUses,
 		BindPID:              opts.BindPID,
 		BindProcessStartTime: opts.BindProcessStartTime,
+		BindParentPID:        opts.BindParentPID,
+		BindAncestorPID:      opts.BindAncestorPID,
+		BindExecutable:       strings.TrimSpace(opts.BindExecutable),
 	})
 	if err != nil {
 		return "", nil, err

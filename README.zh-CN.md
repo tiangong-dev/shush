@@ -86,6 +86,13 @@ echo "password" | shush token create [--ttl 2m] [--max-uses 8]
 # 创建绑定到指定进程实例的 token
 echo "password" | shush token create --bind-pid <pid> --bind-process-start-time <startTicks>
 
+# 绑定到父进程或祖先进程（适合 askpass helper 链路）
+echo "password" | shush token create --bind-parent-pid <pid>
+echo "password" | shush token create --bind-ancestor-pid <pid>
+
+# 绑定到解析进程可执行文件（完整路径或 basename）
+echo "password" | shush token create --bind-executable onessh
+
 # 使用“单次 + 短 TTL”模板
 echo "password" | shush token create --single-use-short
 
@@ -162,10 +169,24 @@ opts, _ := shush.NewPIDBoundTokenOptions(sshPID, 15*time.Second, 1)
 token2, cleanup2, err := shush.RegisterTokenWithOptions("/tmp/my-agent.sock", "password123", opts)
 defer cleanup2()
 
+// 对 helper 进程解析链路，可绑定父进程或祖先进程 PID
+parentBound := shush.NewParentPIDBoundTokenOptions(onesshPID, 15*time.Second, 1)
+token3, cleanup3, err := shush.RegisterTokenWithOptions("/tmp/my-agent.sock", "password123", parentBound)
+defer cleanup3()
+
+ancestorBound := shush.NewAncestorPIDBoundTokenOptions(onesshPID, 15*time.Second, 1)
+token4, cleanup4, err := shush.RegisterTokenWithOptions("/tmp/my-agent.sock", "password123", ancestorBound)
+defer cleanup4()
+
+// 按可执行文件名或完整路径绑定
+exeBound := shush.NewExecutableBoundTokenOptions("onessh", 15*time.Second, 1)
+token5, cleanup5, err := shush.RegisterTokenWithOptions("/tmp/my-agent.sock", "password123", exeBound)
+defer cleanup5()
+
 // 或从“单次 + 短 TTL”模板开始
 short := shush.NewShortLivedSingleUseTokenOptions()
-token3, cleanup3, err := shush.RegisterTokenWithOptions("/tmp/my-agent.sock", "password123", short)
-defer cleanup3()
+token6, cleanup6, err := shush.RegisterTokenWithOptions("/tmp/my-agent.sock", "password123", short)
+defer cleanup6()
 ```
 
 ### 嵌入你自己的 CLI 工具

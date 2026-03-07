@@ -39,6 +39,9 @@ type request struct {
 	MaxUses              int    `json:"max_uses,omitempty"`
 	BindPID              int    `json:"bind_pid,omitempty"`
 	BindProcessStartTime int64  `json:"bind_process_start_time,omitempty"`
+	BindParentPID        int    `json:"bind_parent_pid,omitempty"`
+	BindAncestorPID      int    `json:"bind_ancestor_pid,omitempty"`
+	BindExecutable       string `json:"bind_executable,omitempty"`
 
 	PeerPID int `json:"-"`
 }
@@ -67,4 +70,7 @@ type tokenEntry struct {
 	remaining            int
 	bindPID              int
 	bindProcessStartTime int64
+	bindParentPID        int
+	bindAncestorPID      int
+	bindExecutable       string
 }

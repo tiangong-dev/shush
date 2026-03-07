@@ -245,6 +245,9 @@ func runTokenCreate(args []string) {
 	maxUses := fs.Int("max-uses", 8, "max use count")
 	bindPID := fs.Int("bind-pid", 0, "bind token to peer process PID")
 	bindProcessStartTime := fs.Int64("bind-process-start-time", 0, "bind token to peer process start time")
+	bindParentPID := fs.Int("bind-parent-pid", 0, "bind token to peer parent PID")
+	bindAncestorPID := fs.Int("bind-ancestor-pid", 0, "bind token to peer ancestor PID")
+	bindExecutable := fs.String("bind-executable", "", "bind token to peer executable (full path or basename)")
 	singleUseShort := fs.Bool("single-use-short", false, "use single-use short-lived template")
 	_ = fs.Parse(argsForFlags)
 
@@ -265,6 +268,9 @@ func runTokenCreate(args []string) {
 		MaxUses:              *maxUses,
 		BindPID:              *bindPID,
 		BindProcessStartTime: *bindProcessStartTime,
+		BindParentPID:        *bindParentPID,
+		BindAncestorPID:      *bindAncestorPID,
+		BindExecutable:       *bindExecutable,
 	}
 	if *singleUseShort {
 		short := shush.NewShortLivedSingleUseTokenOptions()
@@ -399,7 +405,7 @@ Usage:
   shush clear-all [--socket <path>]
       Clear all cached secrets and tokens
 
-  shush token create [--socket <path>] [--ttl <d>] [--max-uses <n>] [--bind-pid <pid>] [--bind-process-start-time <ticks>] [--single-use-short]
+  shush token create [--socket <path>] [--ttl <d>] [--max-uses <n>] [--bind-pid <pid>] [--bind-process-start-time <ticks>] [--bind-parent-pid <pid>] [--bind-ancestor-pid <pid>] [--bind-executable <name|path>] [--single-use-short]
       Create one-time token (secret from stdin)
 
   shush token resolve <token> [--socket <path>]

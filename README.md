@@ -86,6 +86,13 @@ echo "password" | shush token create [--ttl 2m] [--max-uses 8]
 # Create token bound to specific process instance
 echo "password" | shush token create --bind-pid <pid> --bind-process-start-time <startTicks>
 
+# Bind to parent or ancestor process (good for askpass helper flows)
+echo "password" | shush token create --bind-parent-pid <pid>
+echo "password" | shush token create --bind-ancestor-pid <pid>
+
+# Bind to resolver executable (full path or basename)
+echo "password" | shush token create --bind-executable onessh
+
 # Single-use + short-lived template
 echo "password" | shush token create --single-use-short
 
@@ -162,10 +169,24 @@ opts, _ := shush.NewPIDBoundTokenOptions(sshPID, 15*time.Second, 1)
 token2, cleanup2, err := shush.RegisterTokenWithOptions("/tmp/my-agent.sock", "password123", opts)
 defer cleanup2()
 
+// Bind to parent or ancestor PID for helper-process resolve flows
+parentBound := shush.NewParentPIDBoundTokenOptions(onesshPID, 15*time.Second, 1)
+token3, cleanup3, err := shush.RegisterTokenWithOptions("/tmp/my-agent.sock", "password123", parentBound)
+defer cleanup3()
+
+ancestorBound := shush.NewAncestorPIDBoundTokenOptions(onesshPID, 15*time.Second, 1)
+token4, cleanup4, err := shush.RegisterTokenWithOptions("/tmp/my-agent.sock", "password123", ancestorBound)
+defer cleanup4()
+
+// Bind by executable name or full path
+exeBound := shush.NewExecutableBoundTokenOptions("onessh", 15*time.Second, 1)
+token5, cleanup5, err := shush.RegisterTokenWithOptions("/tmp/my-agent.sock", "password123", exeBound)
+defer cleanup5()
+
 // Or start from a secure single-use short-lived template
 short := shush.NewShortLivedSingleUseTokenOptions()
-token3, cleanup3, err := shush.RegisterTokenWithOptions("/tmp/my-agent.sock", "password123", short)
-defer cleanup3()
+token6, cleanup6, err := shush.RegisterTokenWithOptions("/tmp/my-agent.sock", "password123", short)
+defer cleanup6()
 ```
 
 ### Embed in your own CLI
