@@ -17,6 +17,35 @@ Use it as a **Go library** or as a **standalone CLI**.
 - **Auto-start** — agent process launches on demand
 - **Dual interface** — use as a Go library or a CLI tool
 
+## How shush works (workflow / architecture)
+
+```text
+CLI/Library Client
+    |
+    |  JSON request over Unix socket (local machine only)
+    v
+shush Agent Process
+  1) Verify peer UID (same OS user)
+  2) Apply action: set/get/clear/token
+  3) Store secrets in memory maps with TTL metadata
+  4) Wipe bytes on expiry, clear, overwrite, or shutdown
+```
+
+Typical flow:
+
+1. A client command (`shush set/get/...`) resolves the socket path and auto-starts the agent if needed.
+2. The client sends a request via Unix domain socket.
+3. The agent validates the caller identity through peer credential checks.
+4. For `set`, the agent stores the secret in memory with an expiration timestamp.
+5. For `get`, the agent returns the secret if it exists and is not expired.
+6. On expiry/clear/stop, secret buffers are overwritten (`Wipe`) and removed from maps.
+
+Security note:
+
+- Secrets are **kept only in process memory**, not on disk.
+- Secret payloads use Base64 in the protocol for transport formatting, **not encryption**.
+- In-memory protection relies on process isolation, socket permission (`0600`), peer UID checks, TTL expiry, and explicit memory wiping.
+
 ## Install
 
 ### Go library
