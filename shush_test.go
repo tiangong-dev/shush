@@ -3,6 +3,7 @@ package shush
 import (
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"strings"
 	"testing"
@@ -157,5 +158,577 @@ func TestTokenLifecycle(t *testing.T) {
 	_, err = ResolveToken(socketPath, token)
 	if err == nil || !strings.Contains(err.Error(), "not found or expired") {
 		t.Fatalf("expected token exhaustion error, got %v", err)
+	}
+}
+
+func TestTokenExpiration(t *testing.T) {
+	t.Parallel()
+
+	socketPath := startTestAgent(t)
+	token, cleanup, err := RegisterToken(socketPath, "temp-secret", 1*time.Second, 10)
+	if err != nil {
+		t.Fatalf("RegisterToken: %v", err)
+	}
+	defer cleanup()
+
+	// verify it works before expiry
+	secret, err := ResolveToken(socketPath, token)
+	if err != nil {
+		t.Fatalf("ResolveToken before expiry: %v", err)
+	}
+	if secret != "temp-secret" {
+		t.Fatalf("unexpected secret: %q", secret)
+	}
+
+	time.Sleep(1500 * time.Millisecond)
+
+	_, err = ResolveToken(socketPath, token)
+	if err == nil || !strings.Contains(err.Error(), "not found or expired") {
+		t.Fatalf("expected token expiry error, got %v", err)
+	}
+}
+
+func TestTokenClearup(t *testing.T) {
+	t.Parallel()
+
+	socketPath := startTestAgent(t)
+	token, cleanup, err := RegisterToken(socketPath, "my-pass", 10*time.Second, 5)
+	if err != nil {
+		t.Fatalf("RegisterToken: %v", err)
+	}
+
+	// explicit cleanup should invalidate the token
+	cleanup()
+
+	_, err = ResolveToken(socketPath, token)
+	if err == nil || !strings.Contains(err.Error(), "not found or expired") {
+		t.Fatalf("expected token cleared error, got %v", err)
+	}
+}
+
+func TestPingNotRunning(t *testing.T) {
+	t.Parallel()
+
+	err := Ping("/tmp/shush-nonexistent-" + fmt.Sprintf("%d", time.Now().UnixNano()) + ".sock")
+	if err == nil {
+		t.Fatalf("expected ping to fail on non-existent socket")
+	}
+}
+
+func TestStopNotRunning(t *testing.T) {
+	t.Parallel()
+
+	err := Stop("/tmp/shush-nonexistent-" + fmt.Sprintf("%d", time.Now().UnixNano()) + ".sock")
+	if err == nil {
+		t.Fatalf("expected stop to fail on non-existent socket")
+	}
+}
+
+func TestClientDisabled(t *testing.T) {
+	t.Parallel()
+
+	client := NewClient("", "key", time.Minute)
+
+	if client.IsEnabled() {
+		t.Fatalf("expected client to be disabled")
+	}
+
+	got, ok, err := client.Get()
+	if err != nil || ok || got != nil {
+		t.Fatalf("expected no-op Get on disabled client")
+	}
+
+	if err := client.Set([]byte("secret")); err != nil {
+		t.Fatalf("expected no-op Set on disabled client: %v", err)
+	}
+
+	if err := client.Clear(); err != nil {
+		t.Fatalf("expected no-op Clear on disabled client: %v", err)
+	}
+}
+
+func TestClientSetEmptySecret(t *testing.T) {
+	t.Parallel()
+
+	socketPath := startTestAgent(t)
+	client := NewClient(socketPath, "key", time.Minute)
+
+	if err := client.Set([]byte{}); err != nil {
+		t.Fatalf("expected no-op Set with empty secret: %v", err)
+	}
+	if err := client.Set(nil); err != nil {
+		t.Fatalf("expected no-op Set with nil secret: %v", err)
+	}
+}
+
+func TestClientDefaultTTL(t *testing.T) {
+	t.Parallel()
+
+	client := NewClient("/tmp/test.sock", "key", 0)
+	if client.TTL != DefaultTTL {
+		t.Fatalf("expected default TTL %v, got %v", DefaultTTL, client.TTL)
+	}
+
+	client2 := NewClient("/tmp/test.sock", "key", -5*time.Second)
+	if client2.TTL != DefaultTTL {
+		t.Fatalf("expected default TTL for negative value, got %v", client2.TTL)
+	}
+}
+
+func TestGetOnDeadSocket(t *testing.T) {
+	t.Parallel()
+
+	client := NewClient("/tmp/shush-dead-"+fmt.Sprintf("%d", time.Now().UnixNano())+".sock", "key", time.Minute)
+	got, ok, err := client.Get()
+	if err != nil || ok || got != nil {
+		t.Fatalf("expected silent failure on dead socket, got err=%v ok=%v", err, ok)
+	}
+}
+
+func TestClearOnDeadSocket(t *testing.T) {
+	t.Parallel()
+
+	client := NewClient("/tmp/shush-dead-"+fmt.Sprintf("%d", time.Now().UnixNano())+".sock", "key", time.Minute)
+	if err := client.Clear(); err != nil {
+		t.Fatalf("expected silent failure on dead socket: %v", err)
+	}
+}
+
+func TestServeEmptyPath(t *testing.T) {
+	t.Parallel()
+
+	err := Serve("", nil)
+	if err == nil || !strings.Contains(err.Error(), "empty") {
+		t.Fatalf("expected empty path error, got %v", err)
+	}
+}
+
+func TestServeAlreadyRunning(t *testing.T) {
+	t.Parallel()
+
+	socketPath := startTestAgent(t)
+
+	err := Serve(socketPath, nil)
+	if err == nil || !strings.Contains(err.Error(), "already running") {
+		t.Fatalf("expected already running error, got %v", err)
+	}
+}
+
+func TestServeStaleSocketCleanup(t *testing.T) {
+	t.Parallel()
+
+	socketPath := fmt.Sprintf("/tmp/shush-stale-%d.sock", time.Now().UnixNano())
+	t.Cleanup(func() { os.Remove(socketPath) })
+
+	// Start an agent, stop it, but leave the socket file behind
+	errCh1 := make(chan error, 1)
+	go func() {
+		errCh1 <- Serve(socketPath, io.Discard)
+	}()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if err := Ping(socketPath); err == nil {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	_ = Stop(socketPath)
+	<-errCh1
+
+	// The socket file may or may not exist depending on OS cleanup.
+	// Re-create a stale socket file if needed.
+	if _, err := os.Stat(socketPath); os.IsNotExist(err) {
+		// create a stale socket file manually using syscall
+		ln, listenErr := net.Listen("unix", socketPath)
+		if listenErr != nil {
+			t.Fatalf("create stale socket: %v", listenErr)
+		}
+		// close listener but keep the file (don't remove)
+		ln.Close()
+	}
+
+	// Now Serve should detect the stale socket and replace it
+	errCh2 := make(chan error, 1)
+	go func() {
+		errCh2 <- Serve(socketPath, io.Discard)
+	}()
+
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if err := Ping(socketPath); err == nil {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+
+	if err := Ping(socketPath); err != nil {
+		t.Fatalf("agent should be running after stale socket cleanup: %v", err)
+	}
+
+	_ = Stop(socketPath)
+	<-errCh2
+}
+
+func TestClearAllEntries(t *testing.T) {
+	t.Parallel()
+
+	socketPath := startTestAgent(t)
+	clientA := NewClient(socketPath, "key-a", time.Minute)
+	clientB := NewClient(socketPath, "key-b", time.Minute)
+
+	if err := clientA.Set([]byte("secret-a")); err != nil {
+		t.Fatalf("clientA.Set: %v", err)
+	}
+	if err := clientB.Set([]byte("secret-b")); err != nil {
+		t.Fatalf("clientB.Set: %v", err)
+	}
+
+	// clear with empty key should clear all
+	clearAll := &Client{SocketPath: socketPath}
+	_, err := clearAll.do(request{Action: actionClear})
+	if err != nil {
+		t.Fatalf("clear all: %v", err)
+	}
+
+	got, ok, _ := clientA.Get()
+	if ok || len(got) != 0 {
+		t.Fatalf("expected key-a to be cleared")
+	}
+	got, ok, _ = clientB.Get()
+	if ok || len(got) != 0 {
+		t.Fatalf("expected key-b to be cleared")
+	}
+}
+
+func TestClearAllTokens(t *testing.T) {
+	t.Parallel()
+
+	socketPath := startTestAgent(t)
+
+	token1, _, err := RegisterToken(socketPath, "sec1", 10*time.Second, 5)
+	if err != nil {
+		t.Fatalf("RegisterToken 1: %v", err)
+	}
+	token2, _, err := RegisterToken(socketPath, "sec2", 10*time.Second, 5)
+	if err != nil {
+		t.Fatalf("RegisterToken 2: %v", err)
+	}
+
+	// clear all tokens
+	client := &Client{SocketPath: socketPath}
+	_, err = client.do(request{Action: actionClearToken})
+	if err != nil {
+		t.Fatalf("clear all tokens: %v", err)
+	}
+
+	_, err = ResolveToken(socketPath, token1)
+	if err == nil {
+		t.Fatalf("expected token1 to be cleared")
+	}
+	_, err = ResolveToken(socketPath, token2)
+	if err == nil {
+		t.Fatalf("expected token2 to be cleared")
+	}
+}
+
+func TestUnsupportedAction(t *testing.T) {
+	t.Parallel()
+
+	socketPath := startTestAgent(t)
+	client := &Client{SocketPath: socketPath}
+	_, err := client.do(request{Action: "bogus"})
+	if err == nil || !strings.Contains(err.Error(), "unsupported") {
+		t.Fatalf("expected unsupported action error, got %v", err)
+	}
+}
+
+func TestRegisterTokenEmptySecret(t *testing.T) {
+	t.Parallel()
+
+	socketPath := startTestAgent(t)
+	_, _, err := RegisterToken(socketPath, "", 10*time.Second, 2)
+	if err == nil || !strings.Contains(err.Error(), "must not be empty") {
+		t.Fatalf("expected empty secret error, got %v", err)
+	}
+}
+
+func TestResolveTokenNotFound(t *testing.T) {
+	t.Parallel()
+
+	socketPath := startTestAgent(t)
+	_, err := ResolveToken(socketPath, "nonexistent-token")
+	if err == nil || !strings.Contains(err.Error(), "not found or expired") {
+		t.Fatalf("expected not found error, got %v", err)
+	}
+}
+
+func TestWipe(t *testing.T) {
+	t.Parallel()
+
+	data := []byte("sensitive-data")
+	Wipe(data)
+	for i, b := range data {
+		if b != 0 {
+			t.Fatalf("byte %d not wiped: %d", i, b)
+		}
+	}
+
+	// wipe nil/empty should not panic
+	Wipe(nil)
+	Wipe([]byte{})
+}
+
+func TestSetValidation(t *testing.T) {
+	t.Parallel()
+
+	socketPath := startTestAgent(t)
+	client := &Client{SocketPath: socketPath}
+
+	// set with empty key
+	_, err := client.do(request{
+		Action:    actionSet,
+		Key:       "",
+		SecretB64: "dGVzdA==",
+		ExpiresAt: time.Now().Add(time.Minute).Unix(),
+	})
+	if err == nil || !strings.Contains(err.Error(), "key is required") {
+		t.Fatalf("expected key required error, got %v", err)
+	}
+
+	// set with expired time
+	_, err = client.do(request{
+		Action:    actionSet,
+		Key:       "test",
+		SecretB64: "dGVzdA==",
+		ExpiresAt: time.Now().Add(-time.Minute).Unix(),
+	})
+	if err == nil || !strings.Contains(err.Error(), "expires_at") {
+		t.Fatalf("expected expires_at error, got %v", err)
+	}
+
+	// set with invalid base64
+	_, err = client.do(request{
+		Action:    actionSet,
+		Key:       "test",
+		SecretB64: "!!!invalid!!!",
+		ExpiresAt: time.Now().Add(time.Minute).Unix(),
+	})
+	if err == nil || !strings.Contains(err.Error(), "invalid secret_b64") {
+		t.Fatalf("expected invalid secret error, got %v", err)
+	}
+}
+
+func TestSetTokenValidation(t *testing.T) {
+	t.Parallel()
+
+	socketPath := startTestAgent(t)
+	client := &Client{SocketPath: socketPath}
+
+	// empty token
+	_, err := client.do(request{
+		Action:    actionSetToken,
+		Token:     "",
+		SecretB64: "dGVzdA==",
+		ExpiresAt: time.Now().Add(time.Minute).Unix(),
+		MaxUses:   1,
+	})
+	if err == nil || !strings.Contains(err.Error(), "token is required") {
+		t.Fatalf("expected token required error, got %v", err)
+	}
+
+	// expired
+	_, err = client.do(request{
+		Action:    actionSetToken,
+		Token:     "tok",
+		SecretB64: "dGVzdA==",
+		ExpiresAt: time.Now().Add(-time.Minute).Unix(),
+		MaxUses:   1,
+	})
+	if err == nil || !strings.Contains(err.Error(), "expires_at") {
+		t.Fatalf("expected expires_at error, got %v", err)
+	}
+
+	// zero max uses
+	_, err = client.do(request{
+		Action:    actionSetToken,
+		Token:     "tok",
+		SecretB64: "dGVzdA==",
+		ExpiresAt: time.Now().Add(time.Minute).Unix(),
+		MaxUses:   0,
+	})
+	if err == nil || !strings.Contains(err.Error(), "max_uses") {
+		t.Fatalf("expected max_uses error, got %v", err)
+	}
+
+	// invalid base64
+	_, err = client.do(request{
+		Action:    actionSetToken,
+		Token:     "tok",
+		SecretB64: "!!!",
+		ExpiresAt: time.Now().Add(time.Minute).Unix(),
+		MaxUses:   1,
+	})
+	if err == nil || !strings.Contains(err.Error(), "invalid secret_b64") {
+		t.Fatalf("expected invalid secret error, got %v", err)
+	}
+}
+
+func TestGetTokenEmptyToken(t *testing.T) {
+	t.Parallel()
+
+	socketPath := startTestAgent(t)
+	client := &Client{SocketPath: socketPath}
+	_, err := client.do(request{Action: actionGetToken, Token: ""})
+	if err == nil || !strings.Contains(err.Error(), "token is required") {
+		t.Fatalf("expected token required error, got %v", err)
+	}
+}
+
+func TestGetEmptyKey(t *testing.T) {
+	t.Parallel()
+
+	socketPath := startTestAgent(t)
+	client := &Client{SocketPath: socketPath}
+	_, err := client.do(request{Action: actionGet, Key: ""})
+	if err == nil || !strings.Contains(err.Error(), "key is required") {
+		t.Fatalf("expected key required error, got %v", err)
+	}
+}
+
+func TestOverwriteExistingEntry(t *testing.T) {
+	t.Parallel()
+
+	socketPath := startTestAgent(t)
+	client := NewClient(socketPath, "overwrite-key", time.Minute)
+
+	if err := client.Set([]byte("first")); err != nil {
+		t.Fatalf("Set first: %v", err)
+	}
+	if err := client.Set([]byte("second")); err != nil {
+		t.Fatalf("Set second: %v", err)
+	}
+
+	got, ok, err := client.Get()
+	if err != nil || !ok {
+		t.Fatalf("Get: err=%v ok=%v", err, ok)
+	}
+	if string(got) != "second" {
+		t.Fatalf("expected 'second', got %q", string(got))
+	}
+}
+
+func TestOverwriteExistingToken(t *testing.T) {
+	t.Parallel()
+
+	socketPath := startTestAgent(t)
+	client := &Client{SocketPath: socketPath}
+
+	token := "fixed-token"
+	_, err := client.do(request{
+		Action:    actionSetToken,
+		Token:     token,
+		SecretB64: "Zmlyc3Q=", // "first"
+		ExpiresAt: time.Now().Add(time.Minute).Unix(),
+		MaxUses:   5,
+	})
+	if err != nil {
+		t.Fatalf("set token first: %v", err)
+	}
+
+	_, err = client.do(request{
+		Action:    actionSetToken,
+		Token:     token,
+		SecretB64: "c2Vjb25k", // "second"
+		ExpiresAt: time.Now().Add(time.Minute).Unix(),
+		MaxUses:   5,
+	})
+	if err != nil {
+		t.Fatalf("set token second: %v", err)
+	}
+
+	secret, err := ResolveToken(socketPath, token)
+	if err != nil {
+		t.Fatalf("ResolveToken: %v", err)
+	}
+	if secret != "second" {
+		t.Fatalf("expected 'second', got %q", secret)
+	}
+}
+
+func TestServeNonSocketFileExists(t *testing.T) {
+	t.Parallel()
+
+	tmpFile := fmt.Sprintf("/tmp/shush-notsock-%d", time.Now().UnixNano())
+	if err := os.WriteFile(tmpFile, []byte("not a socket"), 0o600); err != nil {
+		t.Fatalf("create file: %v", err)
+	}
+	t.Cleanup(func() { os.Remove(tmpFile) })
+
+	err := Serve(tmpFile, nil)
+	if err == nil || !strings.Contains(err.Error(), "not a socket") {
+		t.Fatalf("expected not-a-socket error, got %v", err)
+	}
+}
+
+func TestStopClearsAllState(t *testing.T) {
+	t.Parallel()
+
+	socketPath := fmt.Sprintf("/tmp/shush-stop-%d.sock", time.Now().UnixNano())
+	t.Cleanup(func() { os.Remove(socketPath) })
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- Serve(socketPath, io.Discard)
+	}()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if err := Ping(socketPath); err == nil {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+
+	client := NewClient(socketPath, "stop-key", time.Minute)
+	if err := client.Set([]byte("will-be-gone")); err != nil {
+		t.Fatalf("Set: %v", err)
+	}
+
+	if err := Stop(socketPath); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+
+	select {
+	case err := <-errCh:
+		if err != nil {
+			t.Fatalf("agent exited with error: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("agent did not exit after stop")
+	}
+
+	if err := Ping(socketPath); err == nil {
+		t.Fatalf("expected ping to fail after stop")
+	}
+}
+
+func TestRegisterTokenDefaultTTLAndMaxUses(t *testing.T) {
+	t.Parallel()
+
+	socketPath := startTestAgent(t)
+
+	// ttl <= 0 and maxUses <= 0 should use defaults
+	token, cleanup, err := RegisterToken(socketPath, "default-params", 0, 0)
+	if err != nil {
+		t.Fatalf("RegisterToken: %v", err)
+	}
+	defer cleanup()
+
+	secret, err := ResolveToken(socketPath, token)
+	if err != nil {
+		t.Fatalf("ResolveToken: %v", err)
+	}
+	if secret != "default-params" {
+		t.Fatalf("unexpected secret: %q", secret)
 	}
 }
