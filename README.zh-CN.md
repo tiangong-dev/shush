@@ -72,9 +72,6 @@ shush get <key>
 
 # 清除密钥
 shush clear <key>
-
-# 清除所有缓存的密钥和 token
-shush clear-all
 ```
 
 ### 一次性 Token
@@ -83,39 +80,8 @@ shush clear-all
 # 创建 token（密钥从 stdin 读取）
 echo "password" | shush token create [--ttl 2m] [--max-uses 8]
 
-# 创建绑定到指定进程实例的 token
-echo "password" | shush token create --bind-pid <pid> --bind-process-start-time <startTicks>
-
-# 绑定到父进程或祖先进程（适合 askpass helper 链路）
-echo "password" | shush token create --bind-parent-pid <pid>
-echo "password" | shush token create --bind-ancestor-pid <pid>
-
-# 绑定到解析进程可执行文件（完整路径或 basename）
-echo "password" | shush token create --bind-executable onessh
-
-# 使用“单次 + 短 TTL”模板
-echo "password" | shush token create --single-use-short
-
 # 解析 token 并输出密钥
 shush token resolve <token>
-```
-
-### 工具命令
-
-```bash
-shush socket   # 打印 socket 路径
-shush env      # 输出 export SHUSH_SOCKET=... 供 eval 使用
-shush help     # 显示帮助
-```
-
-### 使用密钥运行命令
-
-```bash
-# 以 SHUSH_SECRET 环境变量传递密钥运行命令
-shush run <key> -- <command> [args...]
-
-# 自定义环境变量名
-shush run <key> --env MY_PASS -- myapp
 ```
 
 默认 socket 路径：`~/.config/shush/agent.sock`（可通过 `--socket` 参数或 `SHUSH_SOCKET` 环境变量覆盖）。

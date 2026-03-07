@@ -72,9 +72,6 @@ shush get <key>
 
 # Clear secret
 shush clear <key>
-
-# Clear all cached secrets and tokens
-shush clear-all
 ```
 
 ### One-time tokens
@@ -83,39 +80,8 @@ shush clear-all
 # Create token (secret from stdin)
 echo "password" | shush token create [--ttl 2m] [--max-uses 8]
 
-# Create token bound to specific process instance
-echo "password" | shush token create --bind-pid <pid> --bind-process-start-time <startTicks>
-
-# Bind to parent or ancestor process (good for askpass helper flows)
-echo "password" | shush token create --bind-parent-pid <pid>
-echo "password" | shush token create --bind-ancestor-pid <pid>
-
-# Bind to resolver executable (full path or basename)
-echo "password" | shush token create --bind-executable onessh
-
-# Single-use + short-lived template
-echo "password" | shush token create --single-use-short
-
 # Resolve token and print secret
 shush token resolve <token>
-```
-
-### Utilities
-
-```bash
-shush socket   # print socket path
-shush env      # print export SHUSH_SOCKET=... for eval
-shush help     # show help
-```
-
-### Run command with secret
-
-```bash
-# Run command with secret in SHUSH_SECRET env var
-shush run <key> -- <command> [args...]
-
-# Custom env var name
-shush run <key> --env MY_PASS -- myapp
 ```
 
 Default socket: `~/.config/shush/agent.sock` (override with `--socket` or `SHUSH_SOCKET` env var).
