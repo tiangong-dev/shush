@@ -209,6 +209,16 @@ func Stop(socketPath string) error {
 	return err
 }
 
+// ClearAll removes all cached secrets and tokens from the agent.
+func ClearAll(socketPath string) error {
+	client := &Client{SocketPath: socketPath}
+	if _, err := client.do(request{Action: actionClear}); err != nil {
+		return err
+	}
+	_, err := client.do(request{Action: actionClearToken})
+	return err
+}
+
 // StartProcess starts an agent server in a background process.
 // serveArgs specifies the full command and arguments (the socket path is appended).
 // If serveArgs is nil, defaults to [os.Executable(), "serve", "--socket"].

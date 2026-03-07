@@ -33,12 +33,60 @@ go install github.com/tiangong-dev/shush/cmd/shush@latest
 
 ## CLI 使用
 
+### Agent 生命周期
+
 ```bash
 shush serve  [--socket <path>]   # 前台运行 agent
 shush start  [--socket <path>]   # 后台启动 agent
 shush stop   [--socket <path>]   # 停止 agent
 shush status [--socket <path>]   # 查看 agent 状态
+shush ping   [--socket <path>]   # status 的别名
 shush version                    # 查看版本
+```
+
+### 密钥管理
+
+```bash
+# 存储密钥（从 stdin 或 --secret）
+echo "my-secret" | shush set <key> [--ttl 10m] [--socket <path>]
+shush set <key> --secret "my-secret"
+
+# 读取密钥
+shush get <key>
+
+# 清除密钥
+shush clear <key>
+
+# 清除所有缓存的密钥和 token
+shush clear-all
+```
+
+### 一次性 Token
+
+```bash
+# 创建 token（密钥从 stdin 读取）
+echo "password" | shush token create [--ttl 2m] [--max-uses 8]
+
+# 解析 token 并输出密钥
+shush token resolve <token>
+```
+
+### 工具命令
+
+```bash
+shush socket   # 打印 socket 路径
+shush env      # 输出 export SHUSH_SOCKET=... 供 eval 使用
+shush help     # 显示帮助
+```
+
+### 使用密钥运行命令
+
+```bash
+# 以 SHUSH_SECRET 环境变量传递密钥运行命令
+shush run <key> -- <command> [args...]
+
+# 自定义环境变量名
+shush run <key> --env MY_PASS -- myapp
 ```
 
 默认 socket 路径：`~/.config/shush/agent.sock`（可通过 `--socket` 参数或 `SHUSH_SOCKET` 环境变量覆盖）。

@@ -33,12 +33,60 @@ go install github.com/tiangong-dev/shush/cmd/shush@latest
 
 ## CLI Usage
 
+### Agent lifecycle
+
 ```bash
 shush serve  [--socket <path>]   # run agent in foreground
 shush start  [--socket <path>]   # start agent in background
 shush stop   [--socket <path>]   # stop agent
 shush status [--socket <path>]   # check if agent is running
+shush ping   [--socket <path>]   # alias for status
 shush version                    # print version
+```
+
+### Secret management
+
+```bash
+# Store secret (from stdin or --secret)
+echo "my-secret" | shush set <key> [--ttl 10m] [--socket <path>]
+shush set <key> --secret "my-secret"
+
+# Retrieve secret
+shush get <key>
+
+# Clear secret
+shush clear <key>
+
+# Clear all cached secrets and tokens
+shush clear-all
+```
+
+### One-time tokens
+
+```bash
+# Create token (secret from stdin)
+echo "password" | shush token create [--ttl 2m] [--max-uses 8]
+
+# Resolve token and print secret
+shush token resolve <token>
+```
+
+### Utilities
+
+```bash
+shush socket   # print socket path
+shush env      # print export SHUSH_SOCKET=... for eval
+shush help     # show help
+```
+
+### Run command with secret
+
+```bash
+# Run command with secret in SHUSH_SECRET env var
+shush run <key> -- <command> [args...]
+
+# Custom env var name
+shush run <key> --env MY_PASS -- myapp
 ```
 
 Default socket: `~/.config/shush/agent.sock` (override with `--socket` or `SHUSH_SOCKET` env var).
