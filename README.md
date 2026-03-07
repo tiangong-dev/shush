@@ -160,6 +160,8 @@ client.ServeArgs = []string{"myapp", "agent", "serve", "--socket"}
 shush.Ping(socketPath)              // check if agent is running
 shush.Stop(socketPath)              // stop the agent
 shush.StartProcess(socketPath, nil) // start agent in background
+shush.ResolveSocketPath(os.Args[1:])// resolve socket from flag/env/default
+shush.DefaultSocketPath()           // return default socket path
 shush.Wipe(secretBytes)             // zero out a byte slice
 ```
 

@@ -154,6 +154,17 @@ client := shush.NewClient(socketPath, "myapp-key", 10*time.Minute)
 client.ServeArgs = []string{"myapp", "agent", "serve", "--socket"}
 ```
 
+### 工具函数
+
+```go
+shush.Ping(socketPath)               // 检查 agent 是否运行
+shush.Stop(socketPath)               // 停止 agent
+shush.StartProcess(socketPath, nil)  // 后台启动 agent
+shush.ResolveSocketPath(os.Args[1:]) // 按 flag/env/default 解析 socket
+shush.DefaultSocketPath()            // 获取默认 socket 路径
+shush.Wipe(secretBytes)              // 对字节切片做清零
+```
+
 ## 安全机制
 
 | 机制 | 说明 |
