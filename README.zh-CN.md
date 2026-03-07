@@ -136,6 +136,17 @@ if found {
 client.Clear()
 ```
 
+### 自定义客户端超时
+
+```go
+client := shush.NewClientWithOptions(socketPath, "my-app-key", 10*time.Minute, shush.ClientOptions{
+    DialTimeout:          500 * time.Millisecond,
+    RequestTimeout:       3 * time.Second,
+    StartupTimeout:       2 * time.Second,
+    StartupProbeInterval: 50 * time.Millisecond,
+})
+```
+
 ### 一次性 Token
 
 ```go

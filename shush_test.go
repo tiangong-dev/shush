@@ -493,6 +493,91 @@ func TestClientDefaultTTL(t *testing.T) {
 	}
 }
 
+func TestClientResolvedOptionsDefaults(t *testing.T) {
+	t.Parallel()
+
+	client := &Client{}
+	opts := client.resolvedOptions()
+	if opts.DialTimeout != DefaultDialTimeout {
+		t.Fatalf("expected default dial timeout %v, got %v", DefaultDialTimeout, opts.DialTimeout)
+	}
+	if opts.RequestTimeout != DefaultReqTimeout {
+		t.Fatalf("expected default request timeout %v, got %v", DefaultReqTimeout, opts.RequestTimeout)
+	}
+	if opts.StartupTimeout != DefaultStartupTimeout {
+		t.Fatalf("expected default startup timeout %v, got %v", DefaultStartupTimeout, opts.StartupTimeout)
+	}
+	if opts.StartupProbeInterval != DefaultStartupProbeInterval {
+		t.Fatalf("expected default startup probe interval %v, got %v", DefaultStartupProbeInterval, opts.StartupProbeInterval)
+	}
+}
+
+func TestClientResolvedOptionsCustom(t *testing.T) {
+	t.Parallel()
+
+	client := &Client{
+		Options: ClientOptions{
+			DialTimeout:          600 * time.Millisecond,
+			RequestTimeout:       4 * time.Second,
+			StartupTimeout:       3 * time.Second,
+			StartupProbeInterval: 40 * time.Millisecond,
+		},
+	}
+	opts := client.resolvedOptions()
+	if opts.DialTimeout != 600*time.Millisecond {
+		t.Fatalf("unexpected dial timeout: %v", opts.DialTimeout)
+	}
+	if opts.RequestTimeout != 4*time.Second {
+		t.Fatalf("unexpected request timeout: %v", opts.RequestTimeout)
+	}
+	if opts.StartupTimeout != 3*time.Second {
+		t.Fatalf("unexpected startup timeout: %v", opts.StartupTimeout)
+	}
+	if opts.StartupProbeInterval != 40*time.Millisecond {
+		t.Fatalf("unexpected startup probe interval: %v", opts.StartupProbeInterval)
+	}
+}
+
+func TestNewClientWithOptions(t *testing.T) {
+	t.Parallel()
+
+	options := ClientOptions{
+		DialTimeout:          500 * time.Millisecond,
+		RequestTimeout:       5 * time.Second,
+		StartupTimeout:       2 * time.Second,
+		StartupProbeInterval: 30 * time.Millisecond,
+	}
+	client := NewClientWithOptions("/tmp/test.sock", "key", time.Minute, options)
+	if client.Options.DialTimeout != options.DialTimeout {
+		t.Fatalf("expected dial timeout %v, got %v", options.DialTimeout, client.Options.DialTimeout)
+	}
+	if client.Options.RequestTimeout != options.RequestTimeout {
+		t.Fatalf("expected request timeout %v, got %v", options.RequestTimeout, client.Options.RequestTimeout)
+	}
+}
+
+func TestStartProcessWithOptionsStartupTimeout(t *testing.T) {
+	t.Parallel()
+
+	socketPath := fmt.Sprintf("/tmp/shush-timeout-%d.sock", time.Now().UnixNano())
+	t.Cleanup(func() { _ = os.Remove(socketPath) })
+
+	start := time.Now()
+	err := StartProcessWithOptions(socketPath, []string{"sh", "-c", "exit 0"}, ClientOptions{
+		DialTimeout:          10 * time.Millisecond,
+		RequestTimeout:       20 * time.Millisecond,
+		StartupTimeout:       120 * time.Millisecond,
+		StartupProbeInterval: 20 * time.Millisecond,
+	})
+	if err == nil {
+		t.Fatalf("expected startup timeout error")
+	}
+	elapsed := time.Since(start)
+	if elapsed > 900*time.Millisecond {
+		t.Fatalf("expected custom startup timeout to fail quickly, elapsed=%v", elapsed)
+	}
+}
+
 func TestResolveSocketPathPrefersFlag(t *testing.T) {
 	t.Setenv("SHUSH_SOCKET", "/tmp/from-env.sock")
 	got := ResolveSocketPath([]string{"status", "--socket", "/tmp/from-flag.sock"})

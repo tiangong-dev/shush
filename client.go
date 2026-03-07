@@ -19,6 +19,7 @@ type Client struct {
 	SocketPath string
 	TTL        time.Duration
 	Key        string
+	Options    ClientOptions
 
 	// ServeArgs is the command and arguments used to auto-start the agent
 	// when Set is called and no agent is running.
@@ -27,8 +28,21 @@ type Client struct {
 	ServeArgs []string
 }
 
+// ClientOptions controls client dial/request/startup timeouts.
+type ClientOptions struct {
+	DialTimeout          time.Duration
+	RequestTimeout       time.Duration
+	StartupTimeout       time.Duration
+	StartupProbeInterval time.Duration
+}
+
 // NewClient creates a client bound to a key namespace.
 func NewClient(socketPath, key string, ttl time.Duration) *Client {
+	return NewClientWithOptions(socketPath, key, ttl, ClientOptions{})
+}
+
+// NewClientWithOptions creates a client bound to a key namespace and options.
+func NewClientWithOptions(socketPath, key string, ttl time.Duration, options ClientOptions) *Client {
 	if ttl <= 0 {
 		ttl = DefaultTTL
 	}
@@ -36,6 +50,7 @@ func NewClient(socketPath, key string, ttl time.Duration) *Client {
 		SocketPath: socketPath,
 		TTL:        ttl,
 		Key:        key,
+		Options:    options,
 	}
 }
 
@@ -83,7 +98,7 @@ func (c *Client) Set(secret []byte) error {
 		return nil
 	}
 
-	if err := startProcess(c.SocketPath, c.ServeArgs); err != nil {
+	if err := startProcessWithOptions(c.SocketPath, c.ServeArgs, c.resolvedOptions()); err != nil {
 		return err
 	}
 	_, err := c.do(req)
@@ -137,13 +152,14 @@ func (c *Client) ClearByKeyPattern(pattern string) error {
 }
 
 func (c *Client) do(req request) (response, error) {
-	conn, err := net.DialTimeout("unix", c.SocketPath, DefaultDialTimeout)
+	opts := c.resolvedOptions()
+	conn, err := net.DialTimeout("unix", c.SocketPath, opts.DialTimeout)
 	if err != nil {
 		return response{}, err
 	}
 	defer conn.Close()
 
-	_ = conn.SetDeadline(time.Now().Add(DefaultReqTimeout))
+	_ = conn.SetDeadline(time.Now().Add(opts.RequestTimeout))
 
 	encoder := json.NewEncoder(conn)
 	decoder := json.NewDecoder(conn)
@@ -164,6 +180,26 @@ func (c *Client) do(req request) (response, error) {
 	return resp, nil
 }
 
+func (c *Client) resolvedOptions() ClientOptions {
+	opts := c.Options
+	if opts.DialTimeout <= 0 {
+		opts.DialTimeout = DefaultDialTimeout
+	}
+	if opts.RequestTimeout <= 0 {
+		opts.RequestTimeout = DefaultReqTimeout
+	}
+	if opts.StartupTimeout <= 0 {
+		opts.StartupTimeout = DefaultStartupTimeout
+	}
+	if opts.StartupProbeInterval <= 0 {
+		opts.StartupProbeInterval = DefaultStartupProbeInterval
+	}
+	if opts.StartupProbeInterval > opts.StartupTimeout {
+		opts.StartupProbeInterval = opts.StartupTimeout
+	}
+	return opts
+}
+
 // RegisterToken registers a one-time-use secret token in the agent.
 // Returns the token string and a cleanup function.
 func RegisterToken(socketPath, secret string, ttl time.Duration, maxUses int) (string, func(), error) {
@@ -179,6 +215,7 @@ type TokenOptions struct {
 	MaxUses              int
 	BindPID              int
 	BindProcessStartTime int64
+	ClientOptions        ClientOptions
 }
 
 // NewShortLivedSingleUseTokenOptions returns a single-use short-lived template.
@@ -225,7 +262,7 @@ func RegisterTokenWithOptions(socketPath, secret string, opts TokenOptions) (str
 		return "", nil, errors.New("bind_pid is required when bind_process_start_time is set")
 	}
 
-	if err := startProcess(socketPath, nil); err != nil {
+	if err := startProcessWithOptions(socketPath, nil, opts.ClientOptions); err != nil {
 		return "", nil, err
 	}
 
@@ -233,7 +270,10 @@ func RegisterTokenWithOptions(socketPath, secret string, opts TokenOptions) (str
 	if err != nil {
 		return "", nil, err
 	}
-	client := &Client{SocketPath: socketPath}
+	client := &Client{
+		SocketPath: socketPath,
+		Options:    opts.ClientOptions,
+	}
 	_, err = client.do(request{
 		Action:               actionSetToken,
 		Token:                token,
@@ -258,7 +298,15 @@ func RegisterTokenWithOptions(socketPath, secret string, opts TokenOptions) (str
 
 // ResolveToken retrieves and consumes a one-time token.
 func ResolveToken(socketPath, token string) (string, error) {
-	client := &Client{SocketPath: socketPath}
+	return ResolveTokenWithOptions(socketPath, token, ClientOptions{})
+}
+
+// ResolveTokenWithOptions retrieves and consumes a one-time token with client options.
+func ResolveTokenWithOptions(socketPath, token string, options ClientOptions) (string, error) {
+	client := &Client{
+		SocketPath: socketPath,
+		Options:    options,
+	}
 	resp, err := client.do(request{
 		Action: actionGetToken,
 		Token:  token,
@@ -278,21 +326,45 @@ func ResolveToken(socketPath, token string) (string, error) {
 
 // Ping checks if an agent is running at the given socket path.
 func Ping(socketPath string) error {
-	client := &Client{SocketPath: socketPath}
+	return PingWithOptions(socketPath, ClientOptions{})
+}
+
+// PingWithOptions checks if an agent is running with client options.
+func PingWithOptions(socketPath string, options ClientOptions) error {
+	client := &Client{
+		SocketPath: socketPath,
+		Options:    options,
+	}
 	_, err := client.do(request{Action: actionPing})
 	return err
 }
 
 // Stop requests the agent to shut down.
 func Stop(socketPath string) error {
-	client := &Client{SocketPath: socketPath}
+	return StopWithOptions(socketPath, ClientOptions{})
+}
+
+// StopWithOptions requests the agent to shut down with client options.
+func StopWithOptions(socketPath string, options ClientOptions) error {
+	client := &Client{
+		SocketPath: socketPath,
+		Options:    options,
+	}
 	_, err := client.do(request{Action: actionStop})
 	return err
 }
 
 // ClearAll removes all cached secrets and tokens from the agent.
 func ClearAll(socketPath string) error {
-	client := &Client{SocketPath: socketPath}
+	return ClearAllWithOptions(socketPath, ClientOptions{})
+}
+
+// ClearAllWithOptions removes all cached secrets and tokens with client options.
+func ClearAllWithOptions(socketPath string, options ClientOptions) error {
+	client := &Client{
+		SocketPath: socketPath,
+		Options:    options,
+	}
 	if _, err := client.do(request{Action: actionClear}); err != nil {
 		return err
 	}
@@ -316,11 +388,37 @@ func ClearByKeyPattern(socketPath, pattern string) error {
 // serveArgs specifies the full command and arguments (the socket path is appended).
 // If serveArgs is nil, defaults to [os.Executable(), "serve", "--socket"].
 func StartProcess(socketPath string, serveArgs []string) error {
-	return startProcess(socketPath, serveArgs)
+	return StartProcessWithOptions(socketPath, serveArgs, ClientOptions{})
+}
+
+// StartProcessWithOptions starts an agent server in a background process with client options.
+func StartProcessWithOptions(socketPath string, serveArgs []string, options ClientOptions) error {
+	return startProcessWithOptions(socketPath, serveArgs, options)
 }
 
 func startProcess(socketPath string, serveArgs []string) error {
-	if err := Ping(socketPath); err == nil {
+	return startProcessWithOptions(socketPath, serveArgs, ClientOptions{})
+}
+
+func startProcessWithOptions(socketPath string, serveArgs []string, options ClientOptions) error {
+	normalizedOptions := options
+	if normalizedOptions.DialTimeout <= 0 {
+		normalizedOptions.DialTimeout = DefaultDialTimeout
+	}
+	if normalizedOptions.RequestTimeout <= 0 {
+		normalizedOptions.RequestTimeout = DefaultReqTimeout
+	}
+	if normalizedOptions.StartupTimeout <= 0 {
+		normalizedOptions.StartupTimeout = DefaultStartupTimeout
+	}
+	if normalizedOptions.StartupProbeInterval <= 0 {
+		normalizedOptions.StartupProbeInterval = DefaultStartupProbeInterval
+	}
+	if normalizedOptions.StartupProbeInterval > normalizedOptions.StartupTimeout {
+		normalizedOptions.StartupProbeInterval = normalizedOptions.StartupTimeout
+	}
+
+	if err := PingWithOptions(socketPath, normalizedOptions); err == nil {
 		return nil
 	}
 
@@ -342,12 +440,16 @@ func startProcess(socketPath string, serveArgs []string) error {
 	}
 	_ = cmd.Process.Release()
 
+	deadline := time.Now().Add(normalizedOptions.StartupTimeout)
 	var lastErr error
-	for i := 0; i < 40; i++ {
-		time.Sleep(25 * time.Millisecond)
-		lastErr = Ping(socketPath)
+	for {
+		time.Sleep(normalizedOptions.StartupProbeInterval)
+		lastErr = PingWithOptions(socketPath, normalizedOptions)
 		if lastErr == nil {
 			return nil
+		}
+		if time.Now().After(deadline) {
+			break
 		}
 	}
 	return fmt.Errorf("wait for agent startup: %w", lastErr)

@@ -6,9 +6,11 @@ import (
 )
 
 const (
-	DefaultDialTimeout = 300 * time.Millisecond
-	DefaultReqTimeout  = 2 * time.Second
-	DefaultTTL         = 10 * time.Minute
+	DefaultDialTimeout          = 300 * time.Millisecond
+	DefaultReqTimeout           = 2 * time.Second
+	DefaultStartupTimeout       = 1 * time.Second
+	DefaultStartupProbeInterval = 25 * time.Millisecond
+	DefaultTTL                  = 10 * time.Minute
 
 	defaultTokenTTL     = 2 * time.Minute
 	defaultTokenMaxUses = 8
