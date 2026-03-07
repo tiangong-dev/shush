@@ -5,21 +5,21 @@
 class Shush < Formula
   desc "In-memory secret cache agent for CLI tools"
   homepage "https://github.com/tiangong-dev/shush"
-  version "0.1.0"
+  version "0.2.0"
   license "Unlicense"
 
   on_macos do
     if Hardware::CPU.intel?
-      url "https://github.com/tiangong-dev/shush/releases/download/v0.1.0/shush_0.1.0_darwin_amd64.tar.gz"
-      sha256 "c7241601c1cb14090ddb0c42a9bd65509e977690ae2d523450505df51d33b5aa"
+      url "https://github.com/tiangong-dev/shush/releases/download/v0.2.0/shush_0.2.0_darwin_amd64.tar.gz"
+      sha256 "257240768473d7db207acc5693fb81ec3a5cb974590db6c0901328750b4071cc"
 
       define_method(:install) do
         bin.install "shush"
       end
     end
     if Hardware::CPU.arm?
-      url "https://github.com/tiangong-dev/shush/releases/download/v0.1.0/shush_0.1.0_darwin_arm64.tar.gz"
-      sha256 "614da33991c56bf12df3eebd100ea7ffae0f499409fc92492ae20034b1a37e0b"
+      url "https://github.com/tiangong-dev/shush/releases/download/v0.2.0/shush_0.2.0_darwin_arm64.tar.gz"
+      sha256 "5f24dd5cb25683076bc78b1c676f4170a08c4f9d61c1bb829dbd1c4df8fd603c"
 
       define_method(:install) do
         bin.install "shush"
@@ -29,15 +29,15 @@ class Shush < Formula
 
   on_linux do
     if Hardware::CPU.intel? && Hardware::CPU.is_64_bit?
-      url "https://github.com/tiangong-dev/shush/releases/download/v0.1.0/shush_0.1.0_linux_amd64.tar.gz"
-      sha256 "a0fe9f5f7d2b8b7b695c6af24b4b9ae893f2c08ded30e160fed729741d300ef6"
+      url "https://github.com/tiangong-dev/shush/releases/download/v0.2.0/shush_0.2.0_linux_amd64.tar.gz"
+      sha256 "a910b64ac73e36927c705385ffc5273478bb0791a46ae6dd4eaf01a525210640"
       define_method(:install) do
         bin.install "shush"
       end
     end
     if Hardware::CPU.arm? && Hardware::CPU.is_64_bit?
-      url "https://github.com/tiangong-dev/shush/releases/download/v0.1.0/shush_0.1.0_linux_arm64.tar.gz"
-      sha256 "7f27042916b31bc7cd0ce4aceaa168c54c3060007fa8ff8fe43c534f510a02fd"
+      url "https://github.com/tiangong-dev/shush/releases/download/v0.2.0/shush_0.2.0_linux_arm64.tar.gz"
+      sha256 "39b513fd1a0b87b3c0efaf6a5196ff4b5fa07c5c4af38195f82fdf27355e151c"
       define_method(:install) do
         bin.install "shush"
       end
