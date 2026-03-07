@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -221,14 +222,47 @@ func (s *agentState) handleSet(req request) response {
 
 func (s *agentState) handleClear(req request) response {
 	key := strings.TrimSpace(req.Key)
+	keyPrefix := strings.TrimSpace(req.KeyPrefix)
+	keyPattern := strings.TrimSpace(req.KeyPattern)
+
+	if key != "" && (keyPrefix != "" || keyPattern != "") {
+		return response{OK: false, Error: "key cannot be combined with key_prefix or key_pattern"}
+	}
+	if keyPrefix != "" && keyPattern != "" {
+		return response{OK: false, Error: "key_prefix cannot be combined with key_pattern"}
+	}
+	if keyPattern != "" {
+		if _, err := path.Match(keyPattern, "sample"); err != nil {
+			return response{OK: false, Error: "invalid key_pattern"}
+		}
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if key == "" {
+	if key == "" && keyPrefix == "" && keyPattern == "" {
 		for k, e := range s.entries {
 			Wipe(e.secret)
 			delete(s.entries, k)
+		}
+		return response{OK: true}
+	}
+	if keyPrefix != "" {
+		for k, e := range s.entries {
+			if strings.HasPrefix(k, keyPrefix) {
+				Wipe(e.secret)
+				delete(s.entries, k)
+			}
+		}
+		return response{OK: true}
+	}
+	if keyPattern != "" {
+		for k, e := range s.entries {
+			matched, _ := path.Match(keyPattern, k)
+			if matched {
+				Wipe(e.secret)
+				delete(s.entries, k)
+			}
 		}
 		return response{OK: true}
 	}
