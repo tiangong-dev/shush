@@ -25,10 +25,26 @@
 go get github.com/tiangong-dev/shush
 ```
 
-### CLI
+### CLI（Go）
 
 ```bash
 go install github.com/tiangong-dev/shush/cmd/shush@latest
+```
+
+### CLI（Homebrew）
+
+发布流水线会自动更新 `Formula/shush.rb`。
+
+```bash
+brew tap tiangong-dev/shush https://github.com/tiangong-dev/shush
+brew install tiangong-dev/shush/shush
+```
+
+升级：
+
+```bash
+brew update
+brew upgrade shush
 ```
 
 ## CLI 使用
@@ -147,6 +163,25 @@ client.ServeArgs = []string{"myapp", "agent", "serve", "--socket"}
 | 内存安全 | 密钥在过期、清除、关闭时立即清零 |
 | 无磁盘 I/O | 不记录日志、不持久化任何数据 |
 | Token 限制 | 一次性 token，支持 TTL + 最大使用次数 |
+
+## 自动发布（GitHub Actions）
+
+仓库已配置 `release` workflow：
+
+- 触发条件：推送 tag `v*`（例如：`v0.1.0`）
+- 自动执行：
+  - 构建多平台二进制（Linux/macOS/Windows, amd64/arm64）
+  - 自动创建 GitHub Release 与 checksums
+  - 自动更新 Homebrew Formula（`Formula/shush.rb`）
+
+发布示例：
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+首次发布前请确认仓库设置 `Actions > Workflow permissions` 为 **Read and write permissions**，否则公式回写会失败。
 
 ## 许可证
 

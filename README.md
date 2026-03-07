@@ -25,10 +25,26 @@ Use it as a **Go library** or as a **standalone CLI**.
 go get github.com/tiangong-dev/shush
 ```
 
-### CLI
+### CLI (Go)
 
 ```bash
 go install github.com/tiangong-dev/shush/cmd/shush@latest
+```
+
+### CLI (Homebrew)
+
+The release pipeline automatically updates `Formula/shush.rb`.
+
+```bash
+brew tap tiangong-dev/shush https://github.com/tiangong-dev/shush
+brew install tiangong-dev/shush/shush
+```
+
+Upgrade:
+
+```bash
+brew update
+brew upgrade shush
 ```
 
 ## CLI Usage
@@ -156,6 +172,25 @@ shush.Wipe(secretBytes)             // zero out a byte slice
 | Memory safety | Secrets zeroed on expiry, clear, and shutdown |
 | No disk I/O | Nothing is logged or persisted |
 | Token limits | One-time tokens with TTL + max use count |
+
+## Automated Release (GitHub Actions)
+
+This repository includes a `release` workflow:
+
+- Trigger: push tag `v*` (for example: `v0.1.0`)
+- Actions:
+  - Build multi-platform binaries (Linux/macOS/Windows, amd64/arm64)
+  - Create GitHub Release and checksums automatically
+  - Update Homebrew formula (`Formula/shush.rb`) automatically
+
+Release example:
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Before first release, ensure `Actions > Workflow permissions` is set to **Read and write permissions**.
 
 ## License
 
