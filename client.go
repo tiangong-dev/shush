@@ -19,6 +19,12 @@ type Client struct {
 	SocketPath string
 	TTL        time.Duration
 	Key        string
+
+	// ServeArgs is the command and arguments used to auto-start the agent
+	// when Set is called and no agent is running.
+	// Defaults to [os.Executable(), "serve", "--socket"].
+	// For onessh: []string{"onessh", "agent", "serve", "--socket"}
+	ServeArgs []string
 }
 
 // NewClient creates a client bound to a key namespace.
@@ -77,7 +83,7 @@ func (c *Client) Set(secret []byte) error {
 		return nil
 	}
 
-	if err := StartProcess(c.SocketPath, ""); err != nil {
+	if err := startProcess(c.SocketPath, c.ServeArgs); err != nil {
 		return err
 	}
 	_, err := c.do(req)
@@ -140,7 +146,7 @@ func RegisterToken(socketPath, secret string, ttl time.Duration, maxUses int) (s
 		maxUses = defaultTokenMaxUses
 	}
 
-	if err := StartProcess(socketPath, ""); err != nil {
+	if err := startProcess(socketPath, nil); err != nil {
 		return "", nil, err
 	}
 
@@ -204,21 +210,27 @@ func Stop(socketPath string) error {
 }
 
 // StartProcess starts an agent server in a background process.
-// If execPath is empty, it uses the current executable.
-func StartProcess(socketPath, execPath string) error {
+// serveArgs specifies the full command and arguments (the socket path is appended).
+// If serveArgs is nil, defaults to [os.Executable(), "serve", "--socket"].
+func StartProcess(socketPath string, serveArgs []string) error {
+	return startProcess(socketPath, serveArgs)
+}
+
+func startProcess(socketPath string, serveArgs []string) error {
 	if err := Ping(socketPath); err == nil {
 		return nil
 	}
 
-	if execPath == "" {
-		var err error
-		execPath, err = os.Executable()
+	if len(serveArgs) == 0 {
+		exePath, err := os.Executable()
 		if err != nil {
 			return fmt.Errorf("resolve executable path: %w", err)
 		}
+		serveArgs = []string{exePath, "serve", "--socket"}
 	}
 
-	cmd := exec.Command(execPath, "agent", "serve", "--socket", socketPath)
+	args := append(serveArgs[1:], socketPath)
+	cmd := exec.Command(serveArgs[0], args...)
 	cmd.Stdin = nil
 	cmd.Stdout = nil
 	cmd.Stderr = nil

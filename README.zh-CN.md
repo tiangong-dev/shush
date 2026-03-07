@@ -1,0 +1,105 @@
+# shush 🤫
+
+[English](README.md)
+
+一个基于 Unix domain socket 的内存密钥缓存 agent，专为 CLI 工具设计。密钥永不落盘——仅存在于后台 agent 进程的内存中，通过 peer UID 校验和 TTL 自动过期机制保护。
+
+支持作为 **Go 库** 或 **独立 CLI 工具** 使用。
+
+## 特性
+
+- **纯内存** — 密钥永不写入磁盘
+- **Unix socket IPC** — 快速、仅本地通信
+- **Peer UID 校验** — 仅同一 OS 用户可访问 agent（Linux & macOS）
+- **TTL 过期** — 密钥在指定时间后自动失效
+- **安全清零** — 密钥缓冲区使用后立即清零
+- **一次性 Token** — 注册带使用次数限制的密钥（适用于 askpass 场景）
+- **自动启动** — agent 进程按需拉起
+- **双接口** — Go 库和 CLI 工具两种使用方式
+
+## 安装
+
+### Go 库
+
+```bash
+go get github.com/tiangong-dev/shush
+```
+
+### CLI
+
+```bash
+go install github.com/tiangong-dev/shush/cmd/shush@latest
+```
+
+## CLI 使用
+
+```bash
+shush serve  [--socket <path>]   # 前台运行 agent
+shush start  [--socket <path>]   # 后台启动 agent
+shush stop   [--socket <path>]   # 停止 agent
+shush status [--socket <path>]   # 查看 agent 状态
+shush version                    # 查看版本
+```
+
+默认 socket 路径：`~/.config/shush/agent.sock`（可通过 `--socket` 参数或 `SHUSH_SOCKET` 环境变量覆盖）。
+
+## Go 库使用
+
+### 缓存与读取密钥
+
+```go
+import "github.com/tiangong-dev/shush"
+
+client := shush.NewClient("/tmp/my-agent.sock", "my-app-key", 10*time.Minute)
+
+// 存储
+client.Set([]byte("my-secret"))
+
+// 读取
+secret, found, err := client.Get()
+if found {
+    defer shush.Wipe(secret)
+    // 使用 secret
+}
+
+// 清除
+client.Clear()
+```
+
+### 一次性 Token
+
+```go
+// 注册一个允许使用 2 次、30 秒过期的 token
+token, cleanup, err := shush.RegisterToken("/tmp/my-agent.sock", "password123", 30*time.Second, 2)
+defer cleanup()
+
+// 从另一个进程消费
+secret, err := shush.ResolveToken("/tmp/my-agent.sock", token)
+```
+
+### 嵌入你自己的 CLI 工具
+
+如果你在构建 CLI 工具（如 [onessh](https://github.com/tiangong-dev/onessh)），可以嵌入 agent 服务并自定义自启动命令：
+
+```go
+// 在你的 "myapp agent serve" 命令处理中：
+shush.Serve(socketPath, os.Stderr)
+
+// 配置 client 通过你自己的二进制文件自启动：
+client := shush.NewClient(socketPath, "myapp-key", 10*time.Minute)
+client.ServeArgs = []string{"myapp", "agent", "serve", "--socket"}
+```
+
+## 安全机制
+
+| 机制 | 说明 |
+|---|---|
+| Socket 权限 | `0600` — 仅所有者可访问 |
+| Peer UID 校验 | `SO_PEERCRED`（Linux）/ `LOCAL_PEERCRED`（macOS）|
+| 内存安全 | 密钥在过期、清除、关闭时立即清零 |
+| 无磁盘 I/O | 不记录日志、不持久化任何数据 |
+| Token 限制 | 一次性 token，支持 TTL + 最大使用次数 |
+
+## 许可证
+
+[Unlicense](LICENSE)
