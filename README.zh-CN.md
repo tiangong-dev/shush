@@ -14,6 +14,7 @@
 - **TTL 过期** — 密钥在指定时间后自动失效
 - **安全清零** — 密钥缓冲区使用后立即清零
 - **一次性 Token** — 注册带使用次数限制的密钥（适用于 askpass 场景）
+- **可选 capability 令牌** — 开启后每次请求都必须携带令牌
 - **自动启动** — agent 进程按需拉起
 - **双接口** — Go 库和 CLI 工具两种使用方式
 
@@ -52,39 +53,40 @@ brew upgrade shush
 ### Agent 生命周期
 
 ```bash
-shush serve  [--socket <path>]   # 前台运行 agent
-shush start  [--socket <path>]   # 后台启动 agent
-shush stop   [--socket <path>]   # 停止 agent
-shush status [--socket <path>]   # 查看 agent 状态
-shush ping   [--socket <path>]   # status 的别名
-shush version                    # 查看版本
+shush serve  [--socket <path>] [--capability <token>]   # 前台运行 agent
+shush start  [--socket <path>] [--capability <token>]   # 后台启动 agent
+shush stop   [--socket <path>] [--capability <token>]   # 停止 agent
+shush status [--socket <path>] [--capability <token>]   # 查看 agent 状态
+shush ping   [--socket <path>] [--capability <token>]   # status 的别名
+shush version                                            # 查看版本
 ```
 
 ### 密钥管理
 
 ```bash
 # 存储密钥（从 stdin 或 --secret）
-echo "my-secret" | shush set <key> [--ttl 10m] [--socket <path>]
-shush set <key> --secret "my-secret"
+echo "my-secret" | shush set <key> [--ttl 10m] [--socket <path>] [--capability <token>]
+shush set <key> --secret "my-secret" [--capability <token>]
 
 # 读取密钥
-shush get <key>
+shush get <key> [--capability <token>]
 
 # 清除密钥
-shush clear <key>
+shush clear <key> [--capability <token>]
 ```
 
 ### 一次性 Token
 
 ```bash
 # 创建 token（密钥从 stdin 读取）
-echo "password" | shush token create [--ttl 2m] [--max-uses 8]
+echo "password" | shush token create [--ttl 2m] [--max-uses 8] [--capability <token>]
 
 # 解析 token 并输出密钥
-shush token resolve <token>
+shush token resolve <token> [--capability <token>]
 ```
 
-默认 socket 路径：`~/.config/shush/agent.sock`（可通过 `--socket` 参数或 `SHUSH_SOCKET` 环境变量覆盖）。
+默认 socket 路径：`~/.config/shush/agent.sock`（可通过 `--socket` 参数或 `SHUSH_SOCKET` 环境变量覆盖）。  
+capability 来源：`--capability` / `--cap` 参数或 `SHUSH_CAPABILITY` 环境变量。
 
 ## Go 库使用
 
@@ -94,6 +96,7 @@ shush token resolve <token>
 import "github.com/tiangong-dev/shush"
 
 client := shush.NewClient("/tmp/my-agent.sock", "my-app-key", 10*time.Minute)
+client.Capability = "my-session-capability" // 可选
 
 // 存储
 client.Set([]byte("my-secret"))
@@ -140,6 +143,7 @@ shush.Ping(socketPath)               // 检查 agent 是否运行
 shush.Stop(socketPath)               // 停止 agent
 shush.StartProcess(socketPath, nil)  // 后台启动 agent
 shush.ResolveSocketPath(os.Args[1:]) // 按 flag/env/default 解析 socket
+shush.ResolveCapability(os.Args[1:]) // 按 flag/env 解析 capability
 shush.DefaultSocketPath()            // 获取默认 socket 路径
 shush.Wipe(secretBytes)              // 对字节切片做清零
 ```
@@ -150,6 +154,7 @@ shush.Wipe(secretBytes)              // 对字节切片做清零
 |---|---|
 | Socket 权限 | `0600` — 仅所有者可访问 |
 | Peer UID 校验 | `SO_PEERCRED`（Linux）/ `LOCAL_PEERCRED`（macOS）|
+| Capability 令牌（可选） | 每次请求都必须携带共享令牌 |
 | 内存安全 | 密钥在过期、清除、关闭时立即清零 |
 | 无磁盘 I/O | 不记录日志、不持久化任何数据 |
 | Token 限制 | 一次性 token，支持 TTL + 最大使用次数 |

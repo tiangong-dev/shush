@@ -47,6 +47,44 @@ func startTestAgent(t *testing.T) string {
 	return socketPath
 }
 
+func startTestAgentWithCapability(t *testing.T, capability string) string {
+	t.Helper()
+
+	socketPath := fmt.Sprintf("/tmp/shush-test-cap-%d.sock", time.Now().UnixNano())
+	t.Cleanup(func() {
+		_ = os.Remove(socketPath)
+	})
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- ServeWithCapability(socketPath, io.Discard, capability)
+	}()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if err := PingWithCapability(socketPath, capability); err == nil {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if err := PingWithCapability(socketPath, capability); err != nil {
+		t.Fatalf("capability-protected agent did not start in time: %v", err)
+	}
+
+	t.Cleanup(func() {
+		_ = StopWithCapability(socketPath, capability)
+		select {
+		case err := <-errCh:
+			if err != nil {
+				t.Fatalf("agent server exited with error: %v", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("agent server did not exit")
+		}
+	})
+	return socketPath
+}
+
 func TestSetGetClear(t *testing.T) {
 	t.Parallel()
 
@@ -176,6 +214,37 @@ func TestTokenExpiration(t *testing.T) {
 	}
 }
 
+func TestCapabilityRequired(t *testing.T) {
+	t.Parallel()
+
+	const capability = "test-capability-token"
+	socketPath := startTestAgentWithCapability(t, capability)
+
+	if err := PingWithCapability(socketPath, ""); err == nil || !strings.Contains(err.Error(), "capability required") {
+		t.Fatalf("expected missing capability rejection, got %v", err)
+	}
+	if err := PingWithCapability(socketPath, "wrong-capability"); err == nil || !strings.Contains(err.Error(), "invalid capability") {
+		t.Fatalf("expected invalid capability rejection, got %v", err)
+	}
+	if err := PingWithCapability(socketPath, capability); err != nil {
+		t.Fatalf("expected valid capability to pass, got %v", err)
+	}
+
+	client := NewClient(socketPath, "cap:key", time.Minute)
+	client.Capability = capability
+	if err := client.Set([]byte("secret-cap")); err != nil {
+		t.Fatalf("Set with capability: %v", err)
+	}
+	got, ok, err := client.Get()
+	if err != nil {
+		t.Fatalf("Get with capability: %v", err)
+	}
+	if !ok || string(got) != "secret-cap" {
+		t.Fatalf("unexpected capability-protected value: ok=%v got=%q", ok, string(got))
+	}
+	Wipe(got)
+}
+
 func TestClearAll(t *testing.T) {
 	t.Parallel()
 
@@ -215,6 +284,23 @@ func TestResolveSocketPath(t *testing.T) {
 	t.Setenv("SHUSH_SOCKET", "")
 	if got := ResolveSocketPath(nil); got != DefaultSocketPath() {
 		t.Fatalf("expected default socket, got %q", got)
+	}
+}
+
+func TestResolveCapability(t *testing.T) {
+	t.Setenv(EnvCapability, "cap-from-env")
+	if got := ResolveCapability([]string{"status", "--capability", "cap-from-flag"}); got != "cap-from-flag" {
+		t.Fatalf("expected --capability value, got %q", got)
+	}
+	if got := ResolveCapability([]string{"status", "--cap=cap-from-alias"}); got != "cap-from-alias" {
+		t.Fatalf("expected --cap alias value, got %q", got)
+	}
+	if got := ResolveCapability([]string{"status"}); got != "cap-from-env" {
+		t.Fatalf("expected env capability, got %q", got)
+	}
+	t.Setenv(EnvCapability, "")
+	if got := ResolveCapability(nil); got != "" {
+		t.Fatalf("expected empty capability, got %q", got)
 	}
 }
 

@@ -1,6 +1,8 @@
 package shush
 
 import (
+	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -20,9 +22,16 @@ import (
 // Serve starts the agent server on the given Unix socket path.
 // It blocks until a stop request is received or a signal is caught.
 func Serve(socketPath string, errOut io.Writer) error {
+	return ServeWithCapability(socketPath, errOut, ResolveCapability(nil))
+}
+
+// ServeWithCapability starts the agent server and optionally requires
+// a capability token on all incoming requests when capability is non-empty.
+func ServeWithCapability(socketPath string, errOut io.Writer, capability string) error {
 	if strings.TrimSpace(socketPath) == "" {
 		return errors.New("empty agent socket path")
 	}
+	capability = strings.TrimSpace(capability)
 
 	if err := os.MkdirAll(filepath.Dir(socketPath), 0o700); err != nil {
 		return fmt.Errorf("create agent directory: %w", err)
@@ -32,8 +41,11 @@ func Serve(socketPath string, errOut io.Writer) error {
 		if info.Mode()&os.ModeSocket == 0 {
 			return fmt.Errorf("agent socket path exists and is not a socket: %s", socketPath)
 		}
-		if err := Ping(socketPath); err == nil {
+		probe := &Client{SocketPath: socketPath, Capability: capability}
+		if _, err := probe.do(request{Action: actionPing}); err == nil {
 			return fmt.Errorf("agent already running at %s", socketPath)
+		} else if isCapabilityAuthError(err) {
+			return fmt.Errorf("agent already running at %s (capability mismatch)", socketPath)
 		}
 		if err := os.Remove(socketPath); err != nil {
 			return fmt.Errorf("remove stale socket %s: %w", socketPath, err)
@@ -55,8 +67,12 @@ func Serve(socketPath string, errOut io.Writer) error {
 	}
 
 	state := &agentState{
-		entries:      map[string]entry{},
-		tokenEntries: map[string]tokenEntry{},
+		entries:           map[string]entry{},
+		tokenEntries:      map[string]tokenEntry{},
+		requireCapability: capability != "",
+	}
+	if state.requireCapability {
+		state.capabilityHash = sha256.Sum256([]byte(capability))
 	}
 
 	stopCh := make(chan struct{})
@@ -120,6 +136,13 @@ func handleConn(conn net.Conn, state *agentState, stopFn func()) {
 		})
 		return
 	}
+	if err := state.authorizeCapability(req.Capability); err != nil {
+		_ = encoder.Encode(response{
+			OK:    false,
+			Error: err.Error(),
+		})
+		return
+	}
 
 	resp := state.apply(req)
 	_ = encoder.Encode(resp)
@@ -139,6 +162,29 @@ func ensureSameUID(conn net.Conn) error {
 		return fmt.Errorf("forbidden: peer uid %d does not match agent uid %d", peerUID, currentUID)
 	}
 	return nil
+}
+
+func (s *agentState) authorizeCapability(capability string) error {
+	if !s.requireCapability {
+		return nil
+	}
+	capability = strings.TrimSpace(capability)
+	if capability == "" {
+		return errors.New("forbidden: capability required")
+	}
+	sum := sha256.Sum256([]byte(capability))
+	if subtle.ConstantTimeCompare(sum[:], s.capabilityHash[:]) != 1 {
+		return errors.New("forbidden: invalid capability")
+	}
+	return nil
+}
+
+func isCapabilityAuthError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "forbidden: capability")
 }
 
 func (s *agentState) apply(req request) response {

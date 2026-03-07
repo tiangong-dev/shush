@@ -14,6 +14,7 @@ Use it as a **Go library** or as a **standalone CLI**.
 - **TTL expiry** — secrets automatically expire after a configurable duration
 - **Secure wipe** — secret buffers are zeroed after use
 - **One-time tokens** — register secrets with limited use count (ideal for askpass-style helpers)
+- **Optional capability token** — require a shared token for every request
 - **Auto-start** — agent process launches on demand
 - **Dual interface** — use as a Go library or a CLI tool
 
@@ -52,39 +53,40 @@ brew upgrade shush
 ### Agent lifecycle
 
 ```bash
-shush serve  [--socket <path>]   # run agent in foreground
-shush start  [--socket <path>]   # start agent in background
-shush stop   [--socket <path>]   # stop agent
-shush status [--socket <path>]   # check if agent is running
-shush ping   [--socket <path>]   # alias for status
-shush version                    # print version
+shush serve  [--socket <path>] [--capability <token>]   # run agent in foreground
+shush start  [--socket <path>] [--capability <token>]   # start agent in background
+shush stop   [--socket <path>] [--capability <token>]   # stop agent
+shush status [--socket <path>] [--capability <token>]   # check if agent is running
+shush ping   [--socket <path>] [--capability <token>]   # alias for status
+shush version                                            # print version
 ```
 
 ### Secret management
 
 ```bash
 # Store secret (from stdin or --secret)
-echo "my-secret" | shush set <key> [--ttl 10m] [--socket <path>]
-shush set <key> --secret "my-secret"
+echo "my-secret" | shush set <key> [--ttl 10m] [--socket <path>] [--capability <token>]
+shush set <key> --secret "my-secret" [--capability <token>]
 
 # Retrieve secret
-shush get <key>
+shush get <key> [--capability <token>]
 
 # Clear secret
-shush clear <key>
+shush clear <key> [--capability <token>]
 ```
 
 ### One-time tokens
 
 ```bash
 # Create token (secret from stdin)
-echo "password" | shush token create [--ttl 2m] [--max-uses 8]
+echo "password" | shush token create [--ttl 2m] [--max-uses 8] [--capability <token>]
 
 # Resolve token and print secret
-shush token resolve <token>
+shush token resolve <token> [--capability <token>]
 ```
 
-Default socket: `~/.config/shush/agent.sock` (override with `--socket` or `SHUSH_SOCKET` env var).
+Default socket: `~/.config/shush/agent.sock` (override with `--socket` or `SHUSH_SOCKET` env var).  
+Capability source: `--capability` / `--cap` or `SHUSH_CAPABILITY` env var.
 
 ## Go Library Usage
 
@@ -94,6 +96,7 @@ Default socket: `~/.config/shush/agent.sock` (override with `--socket` or `SHUSH
 import "github.com/tiangong-dev/shush"
 
 client := shush.NewClient("/tmp/my-agent.sock", "my-app-key", 10*time.Minute)
+client.Capability = "my-session-capability" // optional
 
 // Store
 client.Set([]byte("my-secret"))
@@ -140,6 +143,7 @@ shush.Ping(socketPath)              // check if agent is running
 shush.Stop(socketPath)              // stop the agent
 shush.StartProcess(socketPath, nil) // start agent in background
 shush.ResolveSocketPath(os.Args[1:])// resolve socket from flag/env/default
+shush.ResolveCapability(os.Args[1:])// resolve capability from flag/env
 shush.DefaultSocketPath()           // return default socket path
 shush.Wipe(secretBytes)             // zero out a byte slice
 ```
@@ -150,6 +154,7 @@ shush.Wipe(secretBytes)             // zero out a byte slice
 |---|---|
 | Socket permissions | `0600` — owner-only access |
 | Peer UID check | `SO_PEERCRED` (Linux) / `LOCAL_PEERCRED` (macOS) |
+| Capability token (optional) | Shared token required on every request |
 | Memory safety | Secrets zeroed on expiry, clear, and shutdown |
 | No disk I/O | Nothing is logged or persisted |
 | Token limits | One-time tokens with TTL + max use count |

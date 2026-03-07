@@ -14,6 +14,7 @@ type Client struct {
 	SocketPath string
 	TTL        time.Duration
 	Key        string
+	Capability string
 
 	// ServeArgs is the command and arguments used to auto-start the agent
 	// when Set is called and no agent is running.
@@ -30,6 +31,7 @@ func NewClient(socketPath, key string, ttl time.Duration) *Client {
 		SocketPath: socketPath,
 		TTL:        ttl,
 		Key:        key,
+		Capability: ResolveCapability(nil),
 	}
 }
 
@@ -73,7 +75,11 @@ func (c *Client) Set(secret []byte) error {
 		return nil
 	}
 
-	if err := startProcess(c.SocketPath, c.ServeArgs); err != nil {
+	capability := strings.TrimSpace(c.Capability)
+	if capability == "" {
+		capability = ResolveCapability(nil)
+	}
+	if err := startProcess(c.SocketPath, c.ServeArgs, capability); err != nil {
 		return err
 	}
 	_, err := c.do(req)
@@ -120,6 +126,13 @@ func (c *Client) ClearByKeyPattern(pattern string) error {
 }
 
 func (c *Client) do(req request) (response, error) {
+	if strings.TrimSpace(req.Capability) == "" {
+		req.Capability = strings.TrimSpace(c.Capability)
+		if req.Capability == "" {
+			req.Capability = ResolveCapability(nil)
+		}
+	}
+
 	conn, err := net.DialTimeout("unix", c.SocketPath, DefaultDialTimeout)
 	if err != nil {
 		return response{}, err

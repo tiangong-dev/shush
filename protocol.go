@@ -31,6 +31,7 @@ type request struct {
 	Key        string `json:"key,omitempty"`
 	KeyPrefix  string `json:"key_prefix,omitempty"`
 	KeyPattern string `json:"key_pattern,omitempty"`
+	Capability string `json:"cap,omitempty"`
 	SecretB64  string `json:"secret_b64,omitempty"`
 	ExpiresAt  int64  `json:"expires_at,omitempty"`
 	Token      string `json:"token,omitempty"`
@@ -45,9 +46,11 @@ type response struct {
 }
 
 type agentState struct {
-	mu           sync.Mutex
-	entries      map[string]entry
-	tokenEntries map[string]tokenEntry
+	mu                sync.Mutex
+	entries           map[string]entry
+	tokenEntries      map[string]tokenEntry
+	requireCapability bool
+	capabilityHash    [32]byte
 }
 
 type entry struct {

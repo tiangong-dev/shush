@@ -13,6 +13,11 @@ import (
 // RegisterToken registers a one-time-use secret token in the agent.
 // Returns the token string and a cleanup function.
 func RegisterToken(socketPath, secret string, ttl time.Duration, maxUses int) (string, func(), error) {
+	return RegisterTokenWithCapability(socketPath, ResolveCapability(nil), secret, ttl, maxUses)
+}
+
+// RegisterTokenWithCapability registers a one-time-use secret token with capability.
+func RegisterTokenWithCapability(socketPath, capability, secret string, ttl time.Duration, maxUses int) (string, func(), error) {
 	if strings.TrimSpace(secret) == "" {
 		return "", nil, errors.New("secret must not be empty")
 	}
@@ -23,7 +28,7 @@ func RegisterToken(socketPath, secret string, ttl time.Duration, maxUses int) (s
 		maxUses = defaultTokenMaxUses
 	}
 
-	if err := startProcess(socketPath, nil); err != nil {
+	if err := startProcess(socketPath, nil, capability); err != nil {
 		return "", nil, err
 	}
 
@@ -31,7 +36,7 @@ func RegisterToken(socketPath, secret string, ttl time.Duration, maxUses int) (s
 	if err != nil {
 		return "", nil, err
 	}
-	client := &Client{SocketPath: socketPath}
+	client := &Client{SocketPath: socketPath, Capability: capability}
 	_, err = client.do(request{
 		Action:    actionSetToken,
 		Token:     token,
@@ -54,7 +59,12 @@ func RegisterToken(socketPath, secret string, ttl time.Duration, maxUses int) (s
 
 // ResolveToken retrieves and consumes a one-time token.
 func ResolveToken(socketPath, token string) (string, error) {
-	client := &Client{SocketPath: socketPath}
+	return ResolveTokenWithCapability(socketPath, ResolveCapability(nil), token)
+}
+
+// ResolveTokenWithCapability retrieves and consumes a token with capability.
+func ResolveTokenWithCapability(socketPath, capability, token string) (string, error) {
+	client := &Client{SocketPath: socketPath, Capability: capability}
 	resp, err := client.do(request{
 		Action: actionGetToken,
 		Token:  token,
