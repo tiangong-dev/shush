@@ -109,17 +109,6 @@ if found {
 client.Clear()
 ```
 
-### Custom client timeouts
-
-```go
-client := shush.NewClientWithOptions(socketPath, "my-app-key", 10*time.Minute, shush.ClientOptions{
-    DialTimeout:          500 * time.Millisecond,
-    RequestTimeout:       3 * time.Second,
-    StartupTimeout:       2 * time.Second,
-    StartupProbeInterval: 50 * time.Millisecond,
-})
-```
-
 ### One-time tokens
 
 ```go
@@ -129,30 +118,6 @@ defer cleanup()
 
 // Consume from another process
 secret, err := shush.ResolveToken("/tmp/my-agent.sock", token)
-
-// Register a token bound to a specific process instance
-opts, _ := shush.NewPIDBoundTokenOptions(sshPID, 15*time.Second, 1)
-token2, cleanup2, err := shush.RegisterTokenWithOptions("/tmp/my-agent.sock", "password123", opts)
-defer cleanup2()
-
-// Bind to parent or ancestor PID for helper-process resolve flows
-parentBound := shush.NewParentPIDBoundTokenOptions(onesshPID, 15*time.Second, 1)
-token3, cleanup3, err := shush.RegisterTokenWithOptions("/tmp/my-agent.sock", "password123", parentBound)
-defer cleanup3()
-
-ancestorBound := shush.NewAncestorPIDBoundTokenOptions(onesshPID, 15*time.Second, 1)
-token4, cleanup4, err := shush.RegisterTokenWithOptions("/tmp/my-agent.sock", "password123", ancestorBound)
-defer cleanup4()
-
-// Bind by executable name or full path
-exeBound := shush.NewExecutableBoundTokenOptions("onessh", 15*time.Second, 1)
-token5, cleanup5, err := shush.RegisterTokenWithOptions("/tmp/my-agent.sock", "password123", exeBound)
-defer cleanup5()
-
-// Or start from a secure single-use short-lived template
-short := shush.NewShortLivedSingleUseTokenOptions()
-token6, cleanup6, err := shush.RegisterTokenWithOptions("/tmp/my-agent.sock", "password123", short)
-defer cleanup6()
 ```
 
 ### Embed in your own CLI
@@ -176,10 +141,6 @@ shush.Stop(socketPath)              // stop the agent
 shush.StartProcess(socketPath, nil) // start agent in background
 shush.ResolveSocketPath(os.Args[1:])// resolve socket from flag/env/default
 shush.DefaultSocketPath()           // return default socket path
-shush.ResolveSocketPathWithOptions(os.Args[1:], shush.SocketPathResolveOptions{
-    EnvKeys:     []string{"ONESSH_SOCKET", "SHUSH_SOCKET"},
-    DefaultPath: "/tmp/onessh-agent.sock",
-}) // app-aware resolver with custom env/default
 shush.Wipe(secretBytes)             // zero out a byte slice
 ```
 

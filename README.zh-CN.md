@@ -109,17 +109,6 @@ if found {
 client.Clear()
 ```
 
-### 自定义客户端超时
-
-```go
-client := shush.NewClientWithOptions(socketPath, "my-app-key", 10*time.Minute, shush.ClientOptions{
-    DialTimeout:          500 * time.Millisecond,
-    RequestTimeout:       3 * time.Second,
-    StartupTimeout:       2 * time.Second,
-    StartupProbeInterval: 50 * time.Millisecond,
-})
-```
-
 ### 一次性 Token
 
 ```go
@@ -129,30 +118,6 @@ defer cleanup()
 
 // 从另一个进程消费
 secret, err := shush.ResolveToken("/tmp/my-agent.sock", token)
-
-// 注册一个绑定到指定进程实例的 token
-opts, _ := shush.NewPIDBoundTokenOptions(sshPID, 15*time.Second, 1)
-token2, cleanup2, err := shush.RegisterTokenWithOptions("/tmp/my-agent.sock", "password123", opts)
-defer cleanup2()
-
-// 对 helper 进程解析链路，可绑定父进程或祖先进程 PID
-parentBound := shush.NewParentPIDBoundTokenOptions(onesshPID, 15*time.Second, 1)
-token3, cleanup3, err := shush.RegisterTokenWithOptions("/tmp/my-agent.sock", "password123", parentBound)
-defer cleanup3()
-
-ancestorBound := shush.NewAncestorPIDBoundTokenOptions(onesshPID, 15*time.Second, 1)
-token4, cleanup4, err := shush.RegisterTokenWithOptions("/tmp/my-agent.sock", "password123", ancestorBound)
-defer cleanup4()
-
-// 按可执行文件名或完整路径绑定
-exeBound := shush.NewExecutableBoundTokenOptions("onessh", 15*time.Second, 1)
-token5, cleanup5, err := shush.RegisterTokenWithOptions("/tmp/my-agent.sock", "password123", exeBound)
-defer cleanup5()
-
-// 或从“单次 + 短 TTL”模板开始
-short := shush.NewShortLivedSingleUseTokenOptions()
-token6, cleanup6, err := shush.RegisterTokenWithOptions("/tmp/my-agent.sock", "password123", short)
-defer cleanup6()
 ```
 
 ### 嵌入你自己的 CLI 工具
@@ -176,10 +141,6 @@ shush.Stop(socketPath)               // 停止 agent
 shush.StartProcess(socketPath, nil)  // 后台启动 agent
 shush.ResolveSocketPath(os.Args[1:]) // 按 flag/env/default 解析 socket
 shush.DefaultSocketPath()            // 获取默认 socket 路径
-shush.ResolveSocketPathWithOptions(os.Args[1:], shush.SocketPathResolveOptions{
-    EnvKeys:     []string{"ONESSH_SOCKET", "SHUSH_SOCKET"},
-    DefaultPath: "/tmp/onessh-agent.sock",
-}) // 自定义 env/default 的 app-aware 解析
 shush.Wipe(secretBytes)              // 对字节切片做清零
 ```
 

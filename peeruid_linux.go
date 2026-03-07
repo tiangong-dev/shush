@@ -18,14 +18,6 @@ func socketPeerUID(conn net.Conn) (uint32, error) {
 	return cred.Uid, nil
 }
 
-func socketPeerPID(conn net.Conn) (int, error) {
-	cred, err := socketPeerCred(conn)
-	if err != nil {
-		return 0, err
-	}
-	return int(cred.Pid), nil
-}
-
 func socketPeerCred(conn net.Conn) (*unix.Ucred, error) {
 	sysConn, ok := conn.(syscall.Conn)
 	if !ok {

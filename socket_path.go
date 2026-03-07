@@ -6,48 +6,15 @@ import (
 	"strings"
 )
 
-// SocketPathResolveOptions customizes socket path resolution for app integration.
-type SocketPathResolveOptions struct {
-	// EnvKeys are checked in order after --socket.
-	// Empty entries are ignored.
-	// Defaults to []string{"SHUSH_SOCKET"}.
-	EnvKeys []string
-
-	// DefaultPath overrides DefaultSocketPath when no flag/env value is found.
-	DefaultPath string
-}
-
 // ResolveSocketPath resolves the agent socket path in this order:
 // --socket flag, SHUSH_SOCKET env, then default path.
 func ResolveSocketPath(args []string) string {
-	return ResolveSocketPathWithOptions(args, SocketPathResolveOptions{})
-}
-
-// ResolveSocketPathWithOptions resolves the agent socket path in this order:
-// --socket flag, options.EnvKeys, then options.DefaultPath (or DefaultSocketPath).
-func ResolveSocketPathWithOptions(args []string, options SocketPathResolveOptions) string {
 	if socket := socketPathFromArgs(args); socket != "" {
 		return socket
 	}
-
-	envKeys := options.EnvKeys
-	if len(envKeys) == 0 {
-		envKeys = []string{"SHUSH_SOCKET"}
+	if socket := strings.TrimSpace(os.Getenv("SHUSH_SOCKET")); socket != "" {
+		return socket
 	}
-	for _, key := range envKeys {
-		trimmedKey := strings.TrimSpace(key)
-		if trimmedKey == "" {
-			continue
-		}
-		if socket := strings.TrimSpace(os.Getenv(trimmedKey)); socket != "" {
-			return socket
-		}
-	}
-
-	if defaultPath := strings.TrimSpace(options.DefaultPath); defaultPath != "" {
-		return defaultPath
-	}
-
 	return DefaultSocketPath()
 }
 
