@@ -76,19 +76,13 @@ func stripGlobalFlags(args []string) []string {
 func runServe(args []string) {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	socket := fs.String("socket", "", "socket path")
-	capabilityLong := fs.String("capability", "", "capability token required by clients")
-	capabilityShort := fs.String("cap", "", "alias of --capability")
-	_ = fs.Parse(args)
+	// stripGlobalFlags removes --socket/--capability/--cap, so fs only parses
+	// what's left; capability is delegated to ResolveCapability(args) below.
+	_ = fs.Parse(stripGlobalFlags(args))
 	if strings.TrimSpace(*socket) == "" {
-		*socket = shush.ResolveSocketPath(nil)
+		*socket = shush.ResolveSocketPath(args)
 	}
-	capability := strings.TrimSpace(*capabilityLong)
-	if capability == "" {
-		capability = strings.TrimSpace(*capabilityShort)
-	}
-	if capability == "" {
-		capability = shush.ResolveCapability(nil)
-	}
+	capability := shush.ResolveCapability(args)
 	if err := shush.ServeWithCapability(*socket, os.Stderr, capability); err != nil {
 		fmt.Fprintf(os.Stderr, "shush serve: %v\n", err)
 		os.Exit(1)
