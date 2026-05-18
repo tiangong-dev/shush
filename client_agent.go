@@ -85,6 +85,11 @@ func StartProcessWithCapability(socketPath string, serveArgs []string, capabilit
 	return startProcess(socketPath, serveArgs, capability)
 }
 
+const (
+	agentStartupAttempts = 40
+	agentStartupInterval = 25 * time.Millisecond
+)
+
 func startProcess(socketPath string, serveArgs []string, capability string) error {
 	capability = strings.TrimSpace(capability)
 	if err := PingWithCapability(socketPath, capability); err == nil {
@@ -93,6 +98,13 @@ func startProcess(socketPath string, serveArgs []string, capability string) erro
 		return err
 	}
 
+	if err := spawnAgentProcess(socketPath, serveArgs, capability); err != nil {
+		return err
+	}
+	return waitForAgentReady(socketPath, capability)
+}
+
+func spawnAgentProcess(socketPath string, serveArgs []string, capability string) error {
 	if len(serveArgs) == 0 {
 		exePath, err := os.Executable()
 		if err != nil {
@@ -113,10 +125,13 @@ func startProcess(socketPath string, serveArgs []string, capability string) erro
 		return fmt.Errorf("start agent process: %w", err)
 	}
 	_ = cmd.Process.Release()
+	return nil
+}
 
+func waitForAgentReady(socketPath, capability string) error {
 	var lastErr error
-	for i := 0; i < 40; i++ {
-		time.Sleep(25 * time.Millisecond)
+	for i := 0; i < agentStartupAttempts; i++ {
+		time.Sleep(agentStartupInterval)
 		lastErr = PingWithCapability(socketPath, capability)
 		if lastErr == nil {
 			return nil
