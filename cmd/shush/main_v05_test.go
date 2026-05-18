@@ -1,8 +1,3 @@
-//go:build v05
-
-// CLI integration tests for v0.5.0 behavior. Gated by the v05 build tag
-// because they exercise behavior that does not yet exist on main.
-
 package main
 
 import (

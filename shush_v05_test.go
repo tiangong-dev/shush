@@ -1,9 +1,3 @@
-//go:build v05
-
-// Tests for v0.5.0 behavior. Gated by the v05 build tag because they
-// reference symbols and behaviors that do not yet exist on main, so the
-// baseline `go test ./...` invocation must remain green.
-
 package shush
 
 import (
