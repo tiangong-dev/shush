@@ -37,21 +37,8 @@ func ServeWithCapability(socketPath string, errOut io.Writer, capability string)
 		return fmt.Errorf("create agent directory: %w", err)
 	}
 
-	if info, err := os.Stat(socketPath); err == nil {
-		if info.Mode()&os.ModeSocket == 0 {
-			return fmt.Errorf("agent socket path exists and is not a socket: %s", socketPath)
-		}
-		probe := &Client{SocketPath: socketPath, Capability: capability}
-		if _, err := probe.do(request{Action: actionPing}); err == nil {
-			return fmt.Errorf("agent already running at %s", socketPath)
-		} else if isCapabilityAuthError(err) {
-			return fmt.Errorf("agent already running at %s (capability mismatch)", socketPath)
-		}
-		if err := os.Remove(socketPath); err != nil {
-			return fmt.Errorf("remove stale socket %s: %w", socketPath, err)
-		}
-	} else if !os.IsNotExist(err) {
-		return fmt.Errorf("stat socket path %s: %w", socketPath, err)
+	if err := removeStaleSocketIfDead(socketPath, capability); err != nil {
+		return err
 	}
 
 	listener, err := net.Listen("unix", socketPath)
@@ -150,6 +137,29 @@ func handleConn(conn net.Conn, state *agentState, stopFn func()) {
 	if req.Action == actionStop && resp.OK {
 		stopFn()
 	}
+}
+
+func removeStaleSocketIfDead(socketPath, capability string) error {
+	info, err := os.Stat(socketPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("stat socket path %s: %w", socketPath, err)
+	}
+	if info.Mode()&os.ModeSocket == 0 {
+		return fmt.Errorf("agent socket path exists and is not a socket: %s", socketPath)
+	}
+	probe := newAgentClient(socketPath, capability)
+	if _, err := probe.do(request{Action: actionPing}); err == nil {
+		return fmt.Errorf("agent already running at %s", socketPath)
+	} else if isCapabilityAuthError(err) {
+		return fmt.Errorf("agent already running at %s (capability mismatch)", socketPath)
+	}
+	if err := os.Remove(socketPath); err != nil {
+		return fmt.Errorf("remove stale socket %s: %w", socketPath, err)
+	}
+	return nil
 }
 
 func ensureSameUID(conn net.Conn) error {
@@ -282,38 +292,43 @@ func (s *agentState) handleClear(req request) response {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if key == "" && keyPrefix == "" && keyPattern == "" {
-		for k, e := range s.entries {
-			Wipe(e.secret)
-			delete(s.entries, k)
-		}
-		return response{OK: true}
+	switch {
+	case key == "" && keyPrefix == "" && keyPattern == "":
+		s.clearAllEntriesLocked()
+	case keyPrefix != "":
+		s.clearByPrefixLocked(keyPrefix)
+	case keyPattern != "":
+		s.clearByPatternLocked(keyPattern)
+	default:
+		s.clearOneLocked(key)
 	}
-	if keyPrefix != "" {
-		for k, e := range s.entries {
-			if strings.HasPrefix(k, keyPrefix) {
-				Wipe(e.secret)
-				delete(s.entries, k)
-			}
-		}
-		return response{OK: true}
-	}
-	if keyPattern != "" {
-		for k, e := range s.entries {
-			matched, _ := path.Match(keyPattern, k)
-			if matched {
-				Wipe(e.secret)
-				delete(s.entries, k)
-			}
-		}
-		return response{OK: true}
-	}
+	return response{OK: true}
+}
 
+func (s *agentState) clearOneLocked(key string) {
 	if e, ok := s.entries[key]; ok {
 		Wipe(e.secret)
 		delete(s.entries, key)
 	}
-	return response{OK: true}
+}
+
+func (s *agentState) clearByPrefixLocked(prefix string) {
+	for k, e := range s.entries {
+		if strings.HasPrefix(k, prefix) {
+			Wipe(e.secret)
+			delete(s.entries, k)
+		}
+	}
+}
+
+func (s *agentState) clearByPatternLocked(pattern string) {
+	for k, e := range s.entries {
+		matched, _ := path.Match(pattern, k)
+		if matched {
+			Wipe(e.secret)
+			delete(s.entries, k)
+		}
+	}
 }
 
 func (s *agentState) handleSetToken(req request) response {
@@ -389,10 +404,7 @@ func (s *agentState) handleClearToken(req request) response {
 	defer s.mu.Unlock()
 
 	if token == "" {
-		for k, te := range s.tokenEntries {
-			Wipe(te.secret)
-			delete(s.tokenEntries, k)
-		}
+		s.clearAllTokensLocked()
 		return response{OK: true}
 	}
 
