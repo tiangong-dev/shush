@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"strings"
 	"time"
@@ -149,10 +150,23 @@ func (c *Client) do(req request) (response, error) {
 		return response{}, err
 	}
 	if !resp.OK {
-		if strings.TrimSpace(resp.Error) == "" {
-			return response{}, errors.New("agent request failed")
-		}
-		return response{}, errors.New(resp.Error)
+		return response{}, decodeRemoteError(resp.Error)
 	}
 	return resp, nil
+}
+
+// decodeRemoteError rebinds sentinel errors that travel as strings over the
+// wire so callers can use errors.Is across the process boundary.
+func decodeRemoteError(msg string) error {
+	trimmed := strings.TrimSpace(msg)
+	if trimmed == "" {
+		return errors.New("agent request failed")
+	}
+	switch trimmed {
+	case ErrCapabilityRequired.Error():
+		return fmt.Errorf("%w", ErrCapabilityRequired)
+	case ErrCapabilityInvalid.Error():
+		return fmt.Errorf("%w", ErrCapabilityInvalid)
+	}
+	return errors.New(trimmed)
 }

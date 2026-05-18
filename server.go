@@ -170,21 +170,17 @@ func (s *agentState) authorizeCapability(capability string) error {
 	}
 	capability = strings.TrimSpace(capability)
 	if capability == "" {
-		return errors.New("forbidden: capability required")
+		return ErrCapabilityRequired
 	}
 	sum := sha256.Sum256([]byte(capability))
 	if subtle.ConstantTimeCompare(sum[:], s.capabilityHash[:]) != 1 {
-		return errors.New("forbidden: invalid capability")
+		return ErrCapabilityInvalid
 	}
 	return nil
 }
 
 func isCapabilityAuthError(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := err.Error()
-	return strings.Contains(msg, "forbidden: capability")
+	return errors.Is(err, ErrCapabilityRequired) || errors.Is(err, ErrCapabilityInvalid)
 }
 
 func (s *agentState) apply(req request) response {
