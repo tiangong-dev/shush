@@ -95,10 +95,7 @@ func (c *Client) Clear() error {
 		Action: actionClear,
 		Key:    c.Key,
 	})
-	if err != nil {
-		return nil
-	}
-	return nil
+	return err
 }
 
 // ClearPrefix removes cached secrets whose keys start with the provided prefix.

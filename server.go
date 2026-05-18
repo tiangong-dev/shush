@@ -408,6 +408,22 @@ func (s *agentState) handleClearToken(req request) response {
 }
 
 func (s *agentState) clearAll() {
-	_ = s.handleClear(request{})
-	_ = s.handleClearToken(request{})
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.clearAllEntriesLocked()
+	s.clearAllTokensLocked()
+}
+
+func (s *agentState) clearAllEntriesLocked() {
+	for k, e := range s.entries {
+		Wipe(e.secret)
+		delete(s.entries, k)
+	}
+}
+
+func (s *agentState) clearAllTokensLocked() {
+	for k, te := range s.tokenEntries {
+		Wipe(te.secret)
+		delete(s.tokenEntries, k)
+	}
 }
