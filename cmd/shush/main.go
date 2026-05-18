@@ -118,28 +118,52 @@ func runStatus(args []string) {
 	fmt.Println("shush agent is running")
 }
 
-// setupKeyedClient is shared by runSet/runGet/runClear: parse the key positional,
-// resolve the socket + capability from the raw args, and construct a client.
+// setupKeyedClient is shared by runSet/runGet/runClear. It:
+//  1. strips global flags (--socket, --capability, --cap) from args,
+//  2. lifts the first positional (the key) out so the remaining tokens are
+//     all flags — Go's stdlib flag package stops parsing at the first
+//     non-flag, so without this step `set <key> --secret v` would never
+//     see `--secret`,
+//  3. parses fs with the lifted flag tokens,
+//  4. builds a Client wired to socket + capability resolved from raw args.
+//
 // ttl == 0 means "use the library default".
 func setupKeyedClient(cmd string, args []string, fs *flag.FlagSet, ttl time.Duration) (*shush.Client, string) {
-	_ = fs.Parse(stripGlobalFlags(args))
-	rest := fs.Args()
-	if len(rest) < 1 {
+	stripped := stripGlobalFlags(args)
+	key, flagTokens := liftFirstPositional(stripped)
+	if key == "" {
 		fmt.Fprintf(os.Stderr, "shush %s: key is required\n", cmd)
 		os.Exit(1)
 	}
-	key := rest[0]
+	_ = fs.Parse(flagTokens)
 	socket := shush.ResolveSocketPath(args)
 	client := shush.NewClient(socket, key, ttl)
 	client.Capability = shush.ResolveCapability(args)
 	return client, key
 }
 
+// liftFirstPositional returns the first non-flag token plus the remaining
+// tokens with that positional removed. Anything starting with "-" is treated
+// as a flag (and its potential value is preserved by leaving it in place).
+func liftFirstPositional(args []string) (string, []string) {
+	for i, a := range args {
+		if !strings.HasPrefix(a, "-") {
+			out := make([]string, 0, len(args)-1)
+			out = append(out, args[:i]...)
+			out = append(out, args[i+1:]...)
+			return a, out
+		}
+	}
+	return "", args
+}
+
 func runSet(args []string) {
 	fs := flag.NewFlagSet("set", flag.ExitOnError)
 	ttl := fs.Duration("ttl", 10*time.Minute, "secret TTL")
 	secretFlag := fs.String("secret", "", "secret value (default: read from stdin)")
-	client, _ := setupKeyedClient("set", args, fs, *ttl)
+	client, _ := setupKeyedClient("set", args, fs, 0)
+	// Apply ttl now that fs.Parse has populated it (setupKeyedClient parsed fs).
+	client.TTL = *ttl
 
 	var secret []byte
 	if *secretFlag != "" {
