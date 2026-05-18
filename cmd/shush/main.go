@@ -124,19 +124,28 @@ func runStatus(args []string) {
 	fmt.Println("shush agent is running")
 }
 
-func runSet(args []string) {
-	fs := flag.NewFlagSet("set", flag.ExitOnError)
-	ttl := fs.Duration("ttl", 10*time.Minute, "secret TTL")
-	secretFlag := fs.String("secret", "", "secret value (default: read from stdin)")
+// setupKeyedClient is shared by runSet/runGet/runClear: parse the key positional,
+// resolve the socket + capability from the raw args, and construct a client.
+// ttl == 0 means "use the library default".
+func setupKeyedClient(cmd string, args []string, fs *flag.FlagSet, ttl time.Duration) (*shush.Client, string) {
 	_ = fs.Parse(stripGlobalFlags(args))
-
 	rest := fs.Args()
 	if len(rest) < 1 {
-		fmt.Fprintln(os.Stderr, "shush set: key is required")
+		fmt.Fprintf(os.Stderr, "shush %s: key is required\n", cmd)
 		os.Exit(1)
 	}
 	key := rest[0]
 	socket := shush.ResolveSocketPath(args)
+	client := shush.NewClient(socket, key, ttl)
+	client.Capability = shush.ResolveCapability(args)
+	return client, key
+}
+
+func runSet(args []string) {
+	fs := flag.NewFlagSet("set", flag.ExitOnError)
+	ttl := fs.Duration("ttl", 10*time.Minute, "secret TTL")
+	secretFlag := fs.String("secret", "", "secret value (default: read from stdin)")
+	client, _ := setupKeyedClient("set", args, fs, *ttl)
 
 	var secret []byte
 	if *secretFlag != "" {
@@ -157,8 +166,6 @@ func runSet(args []string) {
 		}
 	}
 
-	client := shush.NewClient(socket, key, *ttl)
-	client.Capability = shush.ResolveCapability(args)
 	if err := client.Set(secret); err != nil {
 		fmt.Fprintf(os.Stderr, "shush set: %v\n", err)
 		os.Exit(1)
@@ -167,18 +174,7 @@ func runSet(args []string) {
 
 func runGet(args []string) {
 	fs := flag.NewFlagSet("get", flag.ExitOnError)
-	_ = fs.Parse(stripGlobalFlags(args))
-
-	rest := fs.Args()
-	if len(rest) < 1 {
-		fmt.Fprintln(os.Stderr, "shush get: key is required")
-		os.Exit(1)
-	}
-	key := rest[0]
-	socket := shush.ResolveSocketPath(args)
-
-	client := shush.NewClient(socket, key, 0)
-	client.Capability = shush.ResolveCapability(args)
+	client, _ := setupKeyedClient("get", args, fs, 0)
 	secret, found, err := client.Get()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "shush get: %v\n", err)
@@ -193,18 +189,7 @@ func runGet(args []string) {
 
 func runClear(args []string) {
 	fs := flag.NewFlagSet("clear", flag.ExitOnError)
-	_ = fs.Parse(stripGlobalFlags(args))
-
-	rest := fs.Args()
-	if len(rest) < 1 {
-		fmt.Fprintln(os.Stderr, "shush clear: key is required")
-		os.Exit(1)
-	}
-	key := rest[0]
-	socket := shush.ResolveSocketPath(args)
-
-	client := shush.NewClient(socket, key, 0)
-	client.Capability = shush.ResolveCapability(args)
+	client, _ := setupKeyedClient("clear", args, fs, 0)
 	if err := client.Clear(); err != nil {
 		fmt.Fprintf(os.Stderr, "shush clear: %v\n", err)
 		os.Exit(1)
