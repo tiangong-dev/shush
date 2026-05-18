@@ -36,7 +36,7 @@ func RegisterTokenWithCapability(socketPath, capability, secret string, ttl time
 	if err != nil {
 		return "", nil, err
 	}
-	client := &Client{SocketPath: socketPath, Capability: capability}
+	client := newAgentClient(socketPath, capability)
 	_, err = client.do(request{
 		Action:    actionSetToken,
 		Token:     token,
@@ -64,7 +64,7 @@ func ResolveToken(socketPath, token string) (string, error) {
 
 // ResolveTokenWithCapability retrieves and consumes a token with capability.
 func ResolveTokenWithCapability(socketPath, capability, token string) (string, error) {
-	client := &Client{SocketPath: socketPath, Capability: capability}
+	client := newAgentClient(socketPath, capability)
 	resp, err := client.do(request{
 		Action: actionGetToken,
 		Token:  token,
