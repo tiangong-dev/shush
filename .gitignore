@@ -1,3 +1,5 @@
 /shush
 /dist
 *.sock
+._*
+.DS_Store
