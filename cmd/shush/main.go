@@ -140,6 +140,9 @@ func runSet(args []string) {
 
 	var secret []byte
 	if *secretFlag != "" {
+		// --secret exposes the secret via the process arg list (visible to `ps`)
+		// and the user's shell history; nudge users toward the stdin path.
+		fmt.Fprintln(os.Stderr, "shush set: warning: --secret exposes the secret via 'ps' and shell history; prefer stdin (e.g. echo $SECRET | shush set <key>)")
 		secret = []byte(*secretFlag)
 	} else {
 		var err error
