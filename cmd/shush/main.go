@@ -272,7 +272,12 @@ func runTokenResolve(args []string) {
 		fmt.Fprintf(os.Stderr, "shush token resolve: %v\n", err)
 		os.Exit(1)
 	}
-	fmt.Println(secret)
+	// Best-effort: the immutable string copy still lives in memory, but we can
+	// scrub the byte slice we hand to Stdout. Library may grow ResolveTokenBytes*
+	// later; this avoids the trailing newline of fmt.Println in the meantime.
+	buf := []byte(secret)
+	defer shush.Wipe(buf)
+	_, _ = os.Stdout.Write(buf)
 }
 
 func printUsage() {
