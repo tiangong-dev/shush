@@ -1,3 +1,4 @@
+// Socket path resolution: --socket flag > SHUSH_SOCKET env > DefaultSocketPath.
 package shush
 
 import (
