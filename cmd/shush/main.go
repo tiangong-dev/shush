@@ -76,19 +76,13 @@ func stripGlobalFlags(args []string) []string {
 func runServe(args []string) {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	socket := fs.String("socket", "", "socket path")
-	capabilityLong := fs.String("capability", "", "capability token required by clients")
-	capabilityShort := fs.String("cap", "", "alias of --capability")
-	_ = fs.Parse(args)
+	// stripGlobalFlags removes --socket/--capability/--cap, so fs only parses
+	// what's left; capability is delegated to ResolveCapability(args) below.
+	_ = fs.Parse(stripGlobalFlags(args))
 	if strings.TrimSpace(*socket) == "" {
-		*socket = shush.ResolveSocketPath(nil)
+		*socket = shush.ResolveSocketPath(args)
 	}
-	capability := strings.TrimSpace(*capabilityLong)
-	if capability == "" {
-		capability = strings.TrimSpace(*capabilityShort)
-	}
-	if capability == "" {
-		capability = shush.ResolveCapability(nil)
-	}
+	capability := shush.ResolveCapability(args)
 	if err := shush.ServeWithCapability(*socket, os.Stderr, capability); err != nil {
 		fmt.Fprintf(os.Stderr, "shush serve: %v\n", err)
 		os.Exit(1)
@@ -124,22 +118,58 @@ func runStatus(args []string) {
 	fmt.Println("shush agent is running")
 }
 
+// setupKeyedClient is shared by runSet/runGet/runClear. It:
+//  1. strips global flags (--socket, --capability, --cap) from args,
+//  2. lifts the first positional (the key) out so the remaining tokens are
+//     all flags — Go's stdlib flag package stops parsing at the first
+//     non-flag, so without this step `set <key> --secret v` would never
+//     see `--secret`,
+//  3. parses fs with the lifted flag tokens,
+//  4. builds a Client wired to socket + capability resolved from raw args.
+//
+// ttl == 0 means "use the library default".
+func setupKeyedClient(cmd string, args []string, fs *flag.FlagSet, ttl time.Duration) (*shush.Client, string) {
+	stripped := stripGlobalFlags(args)
+	key, flagTokens := liftFirstPositional(stripped)
+	if key == "" {
+		fmt.Fprintf(os.Stderr, "shush %s: key is required\n", cmd)
+		os.Exit(1)
+	}
+	_ = fs.Parse(flagTokens)
+	socket := shush.ResolveSocketPath(args)
+	client := shush.NewClient(socket, key, ttl)
+	client.Capability = shush.ResolveCapability(args)
+	return client, key
+}
+
+// liftFirstPositional returns the first non-flag token plus the remaining
+// tokens with that positional removed. Anything starting with "-" is treated
+// as a flag (and its potential value is preserved by leaving it in place).
+func liftFirstPositional(args []string) (string, []string) {
+	for i, a := range args {
+		if !strings.HasPrefix(a, "-") {
+			out := make([]string, 0, len(args)-1)
+			out = append(out, args[:i]...)
+			out = append(out, args[i+1:]...)
+			return a, out
+		}
+	}
+	return "", args
+}
+
 func runSet(args []string) {
 	fs := flag.NewFlagSet("set", flag.ExitOnError)
 	ttl := fs.Duration("ttl", 10*time.Minute, "secret TTL")
 	secretFlag := fs.String("secret", "", "secret value (default: read from stdin)")
-	_ = fs.Parse(stripGlobalFlags(args))
-
-	rest := fs.Args()
-	if len(rest) < 1 {
-		fmt.Fprintln(os.Stderr, "shush set: key is required")
-		os.Exit(1)
-	}
-	key := rest[0]
-	socket := shush.ResolveSocketPath(args)
+	client, _ := setupKeyedClient("set", args, fs, 0)
+	// Apply ttl now that fs.Parse has populated it (setupKeyedClient parsed fs).
+	client.TTL = *ttl
 
 	var secret []byte
 	if *secretFlag != "" {
+		// --secret exposes the secret via the process arg list (visible to `ps`)
+		// and the user's shell history; nudge users toward the stdin path.
+		fmt.Fprintln(os.Stderr, "shush set: warning: --secret exposes the secret via 'ps' and shell history; prefer stdin (e.g. echo $SECRET | shush set <key>)")
 		secret = []byte(*secretFlag)
 	} else {
 		var err error
@@ -154,8 +184,6 @@ func runSet(args []string) {
 		}
 	}
 
-	client := shush.NewClient(socket, key, *ttl)
-	client.Capability = shush.ResolveCapability(args)
 	if err := client.Set(secret); err != nil {
 		fmt.Fprintf(os.Stderr, "shush set: %v\n", err)
 		os.Exit(1)
@@ -164,18 +192,7 @@ func runSet(args []string) {
 
 func runGet(args []string) {
 	fs := flag.NewFlagSet("get", flag.ExitOnError)
-	_ = fs.Parse(stripGlobalFlags(args))
-
-	rest := fs.Args()
-	if len(rest) < 1 {
-		fmt.Fprintln(os.Stderr, "shush get: key is required")
-		os.Exit(1)
-	}
-	key := rest[0]
-	socket := shush.ResolveSocketPath(args)
-
-	client := shush.NewClient(socket, key, 0)
-	client.Capability = shush.ResolveCapability(args)
+	client, _ := setupKeyedClient("get", args, fs, 0)
 	secret, found, err := client.Get()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "shush get: %v\n", err)
@@ -190,18 +207,7 @@ func runGet(args []string) {
 
 func runClear(args []string) {
 	fs := flag.NewFlagSet("clear", flag.ExitOnError)
-	_ = fs.Parse(stripGlobalFlags(args))
-
-	rest := fs.Args()
-	if len(rest) < 1 {
-		fmt.Fprintln(os.Stderr, "shush clear: key is required")
-		os.Exit(1)
-	}
-	key := rest[0]
-	socket := shush.ResolveSocketPath(args)
-
-	client := shush.NewClient(socket, key, 0)
-	client.Capability = shush.ResolveCapability(args)
+	client, _ := setupKeyedClient("clear", args, fs, 0)
 	if err := client.Clear(); err != nil {
 		fmt.Fprintf(os.Stderr, "shush clear: %v\n", err)
 		os.Exit(1)
@@ -269,7 +275,12 @@ func runTokenResolve(args []string) {
 		fmt.Fprintf(os.Stderr, "shush token resolve: %v\n", err)
 		os.Exit(1)
 	}
-	fmt.Println(secret)
+	// Best-effort: the immutable string copy still lives in memory, but we can
+	// scrub the byte slice we hand to Stdout. Library may grow ResolveTokenBytes*
+	// later; this avoids the trailing newline of fmt.Println in the meantime.
+	buf := []byte(secret)
+	defer shush.Wipe(buf)
+	_, _ = os.Stdout.Write(buf)
 }
 
 func printUsage() {

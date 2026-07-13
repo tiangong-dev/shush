@@ -4,8 +4,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
+	"os"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -71,17 +74,17 @@ func (c *Client) Set(secret []byte) error {
 		SecretB64: base64.StdEncoding.EncodeToString(secret),
 		ExpiresAt: time.Now().Add(c.TTL).Unix(),
 	}
-	if _, err := c.do(req); err == nil {
-		return nil
-	}
 
 	capability := strings.TrimSpace(c.Capability)
-	if capability == "" {
-		capability = ResolveCapability(nil)
+	if err := PingWithCapability(c.SocketPath, capability); err != nil {
+		if !isDialError(err) {
+			return err
+		}
+		if err := startProcess(c.SocketPath, c.ServeArgs, capability); err != nil {
+			return err
+		}
 	}
-	if err := startProcess(c.SocketPath, c.ServeArgs, capability); err != nil {
-		return err
-	}
+
 	_, err := c.do(req)
 	return err
 }
@@ -95,10 +98,7 @@ func (c *Client) Clear() error {
 		Action: actionClear,
 		Key:    c.Key,
 	})
-	if err != nil {
-		return nil
-	}
-	return nil
+	return err
 }
 
 // ClearPrefix removes cached secrets whose keys start with the provided prefix.
@@ -128,9 +128,6 @@ func (c *Client) ClearByKeyPattern(pattern string) error {
 func (c *Client) do(req request) (response, error) {
 	if strings.TrimSpace(req.Capability) == "" {
 		req.Capability = strings.TrimSpace(c.Capability)
-		if req.Capability == "" {
-			req.Capability = ResolveCapability(nil)
-		}
 	}
 
 	conn, err := net.DialTimeout("unix", c.SocketPath, DefaultDialTimeout)
@@ -152,10 +149,43 @@ func (c *Client) do(req request) (response, error) {
 		return response{}, err
 	}
 	if !resp.OK {
-		if strings.TrimSpace(resp.Error) == "" {
-			return response{}, errors.New("agent request failed")
-		}
-		return response{}, errors.New(resp.Error)
+		return response{}, decodeRemoteError(resp.Error)
 	}
 	return resp, nil
+}
+
+// isDialError reports whether err indicates that the agent socket is
+// unreachable (missing or refusing connections), distinguishing transport
+// failures from protocol-level rejections like capability errors.
+func isDialError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ENOENT) {
+		return true
+	}
+	if os.IsNotExist(err) {
+		return true
+	}
+	var opErr *net.OpError
+	if errors.As(err, &opErr) && opErr.Op == "dial" {
+		return true
+	}
+	return false
+}
+
+// decodeRemoteError rebinds sentinel errors that travel as strings over the
+// wire so callers can use errors.Is across the process boundary.
+func decodeRemoteError(msg string) error {
+	trimmed := strings.TrimSpace(msg)
+	if trimmed == "" {
+		return errors.New("agent request failed")
+	}
+	switch trimmed {
+	case ErrCapabilityRequired.Error():
+		return fmt.Errorf("%w", ErrCapabilityRequired)
+	case ErrCapabilityInvalid.Error():
+		return fmt.Errorf("%w", ErrCapabilityInvalid)
+	}
+	return errors.New(trimmed)
 }

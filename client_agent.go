@@ -15,8 +15,7 @@ func Ping(socketPath string) error {
 
 // PingWithCapability checks if an agent is running with the provided capability.
 func PingWithCapability(socketPath, capability string) error {
-	client := &Client{SocketPath: socketPath, Capability: capability}
-	_, err := client.do(request{Action: actionPing})
+	_, err := newAgentClient(socketPath, capability).do(request{Action: actionPing})
 	return err
 }
 
@@ -27,14 +26,19 @@ func Stop(socketPath string) error {
 
 // StopWithCapability requests the agent to shut down with the provided capability.
 func StopWithCapability(socketPath, capability string) error {
-	client := &Client{SocketPath: socketPath, Capability: capability}
-	_, err := client.do(request{Action: actionStop})
+	_, err := newAgentClient(socketPath, capability).do(request{Action: actionStop})
 	return err
 }
 
 // ClearAll removes all cached secrets and tokens from the agent.
 func ClearAll(socketPath string) error {
-	client := &Client{SocketPath: socketPath, Capability: ResolveCapability(nil)}
+	return ClearAllWithCapability(socketPath, ResolveCapability(nil))
+}
+
+// ClearAllWithCapability removes all cached secrets and tokens using the
+// provided capability.
+func ClearAllWithCapability(socketPath, capability string) error {
+	client := newAgentClient(socketPath, capability)
 	if _, err := client.do(request{Action: actionClear}); err != nil {
 		return err
 	}
@@ -44,14 +48,29 @@ func ClearAll(socketPath string) error {
 
 // ClearPrefix removes all cached secrets whose keys start with the prefix.
 func ClearPrefix(socketPath, prefix string) error {
-	client := &Client{SocketPath: socketPath, Capability: ResolveCapability(nil)}
-	return client.ClearPrefix(prefix)
+	return ClearPrefixWithCapability(socketPath, prefix, ResolveCapability(nil))
+}
+
+// ClearPrefixWithCapability removes cached secrets by prefix using the
+// provided capability.
+func ClearPrefixWithCapability(socketPath, prefix, capability string) error {
+	return newAgentClient(socketPath, capability).ClearPrefix(prefix)
 }
 
 // ClearByKeyPattern removes all cached secrets matching the glob pattern.
 func ClearByKeyPattern(socketPath, pattern string) error {
-	client := &Client{SocketPath: socketPath, Capability: ResolveCapability(nil)}
-	return client.ClearByKeyPattern(pattern)
+	return ClearByKeyPatternWithCapability(socketPath, pattern, ResolveCapability(nil))
+}
+
+// ClearByKeyPatternWithCapability removes cached secrets by glob pattern
+// using the provided capability.
+func ClearByKeyPatternWithCapability(socketPath, pattern, capability string) error {
+	return newAgentClient(socketPath, capability).ClearByKeyPattern(pattern)
+}
+
+// newAgentClient builds a Client used for one-shot agent control calls.
+func newAgentClient(socketPath, capability string) *Client {
+	return &Client{SocketPath: socketPath, Capability: capability}
 }
 
 // StartProcess starts an agent server in a background process.
@@ -66,6 +85,11 @@ func StartProcessWithCapability(socketPath string, serveArgs []string, capabilit
 	return startProcess(socketPath, serveArgs, capability)
 }
 
+const (
+	agentStartupAttempts = 40
+	agentStartupInterval = 25 * time.Millisecond
+)
+
 func startProcess(socketPath string, serveArgs []string, capability string) error {
 	capability = strings.TrimSpace(capability)
 	if err := PingWithCapability(socketPath, capability); err == nil {
@@ -74,6 +98,13 @@ func startProcess(socketPath string, serveArgs []string, capability string) erro
 		return err
 	}
 
+	if err := spawnAgentProcess(socketPath, serveArgs, capability); err != nil {
+		return err
+	}
+	return waitForAgentReady(socketPath, capability)
+}
+
+func spawnAgentProcess(socketPath string, serveArgs []string, capability string) error {
 	if len(serveArgs) == 0 {
 		exePath, err := os.Executable()
 		if err != nil {
@@ -94,10 +125,13 @@ func startProcess(socketPath string, serveArgs []string, capability string) erro
 		return fmt.Errorf("start agent process: %w", err)
 	}
 	_ = cmd.Process.Release()
+	return nil
+}
 
+func waitForAgentReady(socketPath, capability string) error {
 	var lastErr error
-	for i := 0; i < 40; i++ {
-		time.Sleep(25 * time.Millisecond)
+	for i := 0; i < agentStartupAttempts; i++ {
+		time.Sleep(agentStartupInterval)
 		lastErr = PingWithCapability(socketPath, capability)
 		if lastErr == nil {
 			return nil

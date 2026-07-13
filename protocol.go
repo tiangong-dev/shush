@@ -1,9 +1,17 @@
 package shush
 
 import (
+	"errors"
 	"sync"
 	"time"
 )
+
+// ErrCapabilityRequired is returned when an agent requires a capability
+// but the request did not include one.
+var ErrCapabilityRequired = errors.New("forbidden: capability required")
+
+// ErrCapabilityInvalid is returned when an agent rejects a capability mismatch.
+var ErrCapabilityInvalid = errors.New("forbidden: invalid capability")
 
 const (
 	DefaultDialTimeout = 300 * time.Millisecond

@@ -1,3 +1,4 @@
+// Capability token resolution: --capability/--cap flag > SHUSH_CAPABILITY env > empty.
 package shush
 
 import (

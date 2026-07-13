@@ -36,7 +36,7 @@ func RegisterTokenWithCapability(socketPath, capability, secret string, ttl time
 	if err != nil {
 		return "", nil, err
 	}
-	client := &Client{SocketPath: socketPath, Capability: capability}
+	client := newAgentClient(socketPath, capability)
 	_, err = client.do(request{
 		Action:    actionSetToken,
 		Token:     token,
@@ -58,28 +58,52 @@ func RegisterTokenWithCapability(socketPath, capability, secret string, ttl time
 }
 
 // ResolveToken retrieves and consumes a one-time token.
+//
+// Deprecated: use ResolveTokenBytes to keep the secret as []byte and avoid
+// leaving an immutable string copy in memory.
 func ResolveToken(socketPath, token string) (string, error) {
 	return ResolveTokenWithCapability(socketPath, ResolveCapability(nil), token)
 }
 
 // ResolveTokenWithCapability retrieves and consumes a token with capability.
+//
+// Deprecated: use ResolveTokenBytesWithCapability to keep the secret as
+// []byte and avoid leaving an immutable string copy in memory.
 func ResolveTokenWithCapability(socketPath, capability, token string) (string, error) {
-	client := &Client{SocketPath: socketPath, Capability: capability}
+	secret, err := ResolveTokenBytesWithCapability(socketPath, capability, token)
+	if err != nil {
+		return "", err
+	}
+	out := string(secret)
+	Wipe(secret)
+	return out, nil
+}
+
+// ResolveTokenBytes retrieves and consumes a one-time token, returning the
+// secret as a mutable []byte so callers can Wipe it after use.
+func ResolveTokenBytes(socketPath, token string) ([]byte, error) {
+	return ResolveTokenBytesWithCapability(socketPath, ResolveCapability(nil), token)
+}
+
+// ResolveTokenBytesWithCapability retrieves and consumes a token with
+// capability, returning the secret as a mutable []byte.
+func ResolveTokenBytesWithCapability(socketPath, capability, token string) ([]byte, error) {
+	client := newAgentClient(socketPath, capability)
 	resp, err := client.do(request{
 		Action: actionGetToken,
 		Token:  token,
 	})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if !resp.Found {
-		return "", errors.New("token not found or expired")
+		return nil, errors.New("token not found or expired")
 	}
 	secret, err := base64.StdEncoding.DecodeString(resp.SecretB64)
 	if err != nil || len(secret) == 0 {
-		return "", errors.New("invalid token secret payload")
+		return nil, errors.New("invalid token secret payload")
 	}
-	return string(secret), nil
+	return secret, nil
 }
 
 func generateToken() (string, error) {
