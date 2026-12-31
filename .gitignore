@@ -3,3 +3,8 @@
 *.sock
 ._*
 .DS_Store
+
+# Formal verification build/tool artifacts
+formal/lean/.lake/
+formal/tla/states/
+*.jar

@@ -1,0 +1,6 @@
+name = "ShushFormal"
+version = "0.1.0"
+defaultTargets = ["ShushFormal"]
+
+[[lean_lib]]
+name = "ShushFormal"
