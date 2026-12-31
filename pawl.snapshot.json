@@ -17,7 +17,7 @@
     "go-coverage": {
       "direction": "higher-is-better",
       "definition": "v1:sha256:724f831e7ad61d2b4fb22b560ba9008899b46068e9a0412c7e0238512a9eabf3",
-      "value": 57.5,
+      "value": 86.8,
       "unit": "%",
       "breakdown": null
     },
@@ -45,7 +45,7 @@
     "passing-tests": {
       "direction": "higher-is-better",
       "definition": "v1:sha256:724f831e7ad61d2b4fb22b560ba9008899b46068e9a0412c7e0238512a9eabf3",
-      "value": 58,
+      "value": 76,
       "unit": "tests",
       "breakdown": null
     },

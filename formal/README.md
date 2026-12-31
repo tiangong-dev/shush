@@ -77,8 +77,8 @@ Self-contained Lean 4 project (`leanprover/lean4:v4.14.0`, zero external depende
 | --- | --- | --- | --- |
 | `file-length` | `lower-is-better` | `0` | Non-test Go files over 500 lines |
 | `go-vet` | `lower-is-better` | `0` | `go vet ./...` diagnostics |
-| `go-coverage` | `higher-is-better` | `57.5%` | Go statement test coverage |
-| `passing-tests` | `higher-is-better` | `58` | Passing Go unit tests |
+| `go-coverage` | `higher-is-better` | `86.8%` | Go statement test coverage |
+| `passing-tests` | `higher-is-better` | `76` | Passing Go unit tests |
 | `lean-sorry-axiom` | `lower-is-better` | `0` | `sorry` / `axiom` / `admit` occurrences in Lean 4 proofs |
 | `lean-theorems` | `higher-is-better` | `32` | Proved Lean 4 theorems in `formal/lean/ShushFormal/` |
 | `tla-invariants` | `higher-is-better` | `17` | TLA+ invariants checked across `formal/tla/*.cfg` |
