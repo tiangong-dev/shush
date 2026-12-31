@@ -1,0 +1,10 @@
+name = "ShushFormal"
+version = "0.1.0"
+defaultTargets = ["ShushFormal", "shush-oracle"]
+
+[[lean_lib]]
+name = "ShushFormal"
+
+[[lean_exe]]
+name = "shush-oracle"
+root = "Main"

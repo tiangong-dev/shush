@@ -1,0 +1,81 @@
+name: Formal Verification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    name: Go Tests + Lean 4 Oracle + TLA+ TLC + Fuzzing
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - name: Set up Java 21 (for TLC)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Cache tla2tools.jar
+        id: cache-tlc
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/tla
+          key: tla2tools-v1.8.0
+
+      - name: Download tla2tools.jar
+        if: steps.cache-tlc.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.cache/tla
+          curl -fsSL -o ~/.cache/tla/tla2tools.jar \
+            https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+
+      - name: Cache elan / Lean 4 toolchain
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.elan
+            formal/lean/.lake
+          key: lean4-${{ hashFiles('formal/lean/lean-toolchain') }}
+
+      - name: Install elan (Lean 4)
+        run: |
+          if ! command -v elan >/dev/null 2>&1; then
+            curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+              | sh -s -- -y --default-toolchain none
+          fi
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Run full anti-drift formal verification pipeline
+        env:
+          TLA2TOOLS_JAR: ${{ env.HOME }}/.cache/tla/tla2tools.jar
+          FUZZ_TIME: 5s
+        run: ./formal/verify.sh
+
+  pawl:
+    name: Quality Ratchet (pawl)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - name: Install pawl
+        uses: tiangong-dev/pawl@v0.10.0
+
+      - name: Run pawl quality ratchet
+        run: pawl check
