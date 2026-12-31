@@ -7,4 +7,6 @@
 # Formal verification build/tool artifacts
 formal/lean/.lake/
 formal/tla/states/
+formal/tla/ShushAgentTraceData.tla
 *.jar
+formal/tla/*_TTrace_*
