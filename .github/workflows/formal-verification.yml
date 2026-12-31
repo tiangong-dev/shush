@@ -59,3 +59,23 @@ jobs:
           TLA2TOOLS_JAR: ${{ env.HOME }}/.cache/tla/tla2tools.jar
           FUZZ_TIME: 5s
         run: ./formal/verify.sh
+
+  pawl:
+    name: Quality Ratchet (pawl)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - name: Install pawl
+        uses: tiangong-dev/pawl@v0.10.0
+
+      - name: Run pawl quality ratchet
+        run: pawl check

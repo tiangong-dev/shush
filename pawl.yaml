@@ -1,0 +1,70 @@
+snapshot: "pawl.snapshot.json"
+
+dimensions:
+  - id: "file-length"
+    title: "Go source files over 500 lines"
+    direction: "lower-is-better"
+    builtin: "file-length"
+    options:
+      threshold: 500
+      include: ["**/*.go"]
+      exclude: ["**/*_test.go"]
+
+  - id: "go-vet"
+    title: "go vet diagnostics"
+    direction: "lower-is-better"
+    gate: "total"
+    command: |
+      out=$(go vet ./... 2>&1 || true)
+      n=$(printf '%s' "$out" | grep -c . || true)
+      printf '{"value":%d,"unit":"findings"}\n' "$n"
+
+  - id: "go-coverage"
+    title: "Go statement test coverage"
+    direction: "higher-is-better"
+    gate: "total"
+    command: |
+      f=$(mktemp)
+      trap 'rm -f "$f"' EXIT
+      go test -count=1 -skip '^TestFormalConformance' -coverprofile="$f" ./... >/dev/null
+      go tool cover -func="$f" | awk '/^total:/ {gsub(/%/, "", $3); printf "{\"value\":%s,\"unit\":\"%%\"}\n", $3}'
+
+  - id: "passing-tests"
+    title: "Passing Go unit tests"
+    direction: "higher-is-better"
+    gate: "total"
+    command: |
+      n=$(go test -count=1 -skip '^TestFormalConformance' -json ./... | grep -c '"Action":"pass","Package":"[^"]*","Test":' || true)
+      printf '{"value":%d,"unit":"tests"}\n' "$n"
+
+  - id: "lean-sorry-axiom"
+    title: "Lean 4 sorry/axiom/admit occurrences"
+    direction: "lower-is-better"
+    gate: "total"
+    command: |
+      n=$(grep -rnE '\b(sorry|axiom|admit)\b' formal/lean/ShushFormal.lean formal/lean/ShushFormal/ formal/lean/Main.lean 2>/dev/null | wc -l | tr -d ' ')
+      printf '{"value":%d,"unit":"occurrences"}\n' "$n"
+
+  - id: "lean-theorems"
+    title: "Lean 4 proved theorems"
+    direction: "higher-is-better"
+    gate: "total"
+    command: |
+      n=$(grep -rnE '^(private )?theorem ' formal/lean/ShushFormal/ | wc -l | tr -d ' ')
+      printf '{"value":%d,"unit":"theorems"}\n' "$n"
+
+  - id: "tla-invariants"
+    title: "TLA+ TLC checked invariants"
+    direction: "higher-is-better"
+    gate: "total"
+    command: |
+      n=$(awk '/^INVARIANTS/{f=1;next} /^[A-Z]/{f=0} f && NF{c++} END{print c+0}' formal/tla/*.cfg)
+      printf '{"value":%d,"unit":"invariants"}\n' "$n"
+
+  - id: "fuzz-targets"
+    title: "Go fuzz targets"
+    direction: "higher-is-better"
+    gate: "total"
+    command: |
+      n=$(grep -rnE '^func Fuzz[A-Za-z0-9_]+\(' --include='*_test.go' . | wc -l | tr -d ' ')
+      printf '{"value":%d,"unit":"targets"}\n' "$n"

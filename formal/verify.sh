@@ -109,5 +109,12 @@ echo "============================================================"
 )
 
 echo "============================================================"
-echo "ALL 6 FORMAL VERIFICATION & ANTI-DRIFT GATES PASSED"
+if command -v pawl >/dev/null 2>&1; then
+  echo "============================================================"
+  echo "[7/7] Quality ratchet (pawl check)"
+  echo "============================================================"
+  (cd "$ROOT_DIR" && pawl check)
+fi
+
+echo "ALL FORMAL VERIFICATION & ANTI-DRIFT GATES PASSED"
 echo "============================================================"

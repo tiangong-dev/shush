@@ -66,3 +66,33 @@ Self-contained Lean 4 project (`leanprover/lean4:v4.14.0`, zero external depende
 | `ShushFormal/Cache.lean` | `server.go` (`handleSet`, `handleGet`, `handleClear`, `clearAll`) | `cacheSet_rejects_expired`, `cacheGet_never_returns_expired`, `cacheSet_then_get_unexpired`, `cacheClearKey_removes_target`, `cacheClearKey_preserves_other`, `cacheClearPrefix_removes_matching`, `cacheClearPrefix_preserves_nonmatching`, `cacheClearAll_empty` |
 | `ShushFormal/Config.lean` | `capability.go`, `client_agent.go` (`withCapabilityEnv`) | `withCapabilityEnv_count_one`, `withCapabilityEnv_preserves_other`, `resolveCapability_flag_precedence`, `resolveCapability_env_fallback` |
 | `Main.lean` (`shush-oracle`) | Direct executable wrapper over `ShushFormal` | Native stdin/stdout oracle invoked by `formal_conformance_test.go` |
+
+---
+
+## 4. Quality Ratchet (`pawl`)
+
+`pawl.yaml` and `pawl.snapshot.json` at the repository root enforce a non-regression quality ratchet across both Go code quality and formal verification coverage using [`tiangong-dev/pawl`](https://github.com/tiangong-dev/pawl):
+
+| Dimension | Direction | Baseline | What It Locks |
+| --- | --- | --- | --- |
+| `file-length` | `lower-is-better` | `0` | Non-test Go files over 500 lines |
+| `go-vet` | `lower-is-better` | `0` | `go vet ./...` diagnostics |
+| `go-coverage` | `higher-is-better` | `57.5%` | Go statement test coverage |
+| `passing-tests` | `higher-is-better` | `58` | Passing Go unit tests |
+| `lean-sorry-axiom` | `lower-is-better` | `0` | `sorry` / `axiom` / `admit` occurrences in Lean 4 proofs |
+| `lean-theorems` | `higher-is-better` | `32` | Proved Lean 4 theorems in `formal/lean/ShushFormal/` |
+| `tla-invariants` | `higher-is-better` | `17` | TLA+ invariants checked across `formal/tla/*.cfg` |
+| `fuzz-targets` | `higher-is-better` | `5` | Go native fuzz targets (`func Fuzz...`) |
+
+### Common `pawl` Commands
+
+```bash
+# Check current metrics against pawl.snapshot.json (fails on any regression)
+pawl check
+
+# Measure all dimensions without judging or modifying the snapshot
+pawl measure
+
+# Record an improved baseline snapshot after adding tests, coverage, or proofs
+pawl record
+```

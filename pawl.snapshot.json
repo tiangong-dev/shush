@@ -1,0 +1,60 @@
+{
+  "metrics": {
+    "file-length": {
+      "direction": "lower-is-better",
+      "definition": "v1:sha256:d75702f609531b8ff6950aa86aa3ffb487ed6763a8e3944613188125b429f98f",
+      "value": 0,
+      "unit": "files > 500 lines",
+      "breakdown": {}
+    },
+    "fuzz-targets": {
+      "direction": "higher-is-better",
+      "definition": "v1:sha256:724f831e7ad61d2b4fb22b560ba9008899b46068e9a0412c7e0238512a9eabf3",
+      "value": 5,
+      "unit": "targets",
+      "breakdown": null
+    },
+    "go-coverage": {
+      "direction": "higher-is-better",
+      "definition": "v1:sha256:724f831e7ad61d2b4fb22b560ba9008899b46068e9a0412c7e0238512a9eabf3",
+      "value": 57.5,
+      "unit": "%",
+      "breakdown": null
+    },
+    "go-vet": {
+      "direction": "lower-is-better",
+      "definition": "v1:sha256:58767aaa6b6a094e5f9faf5cb76cc73358bc9594ed34b89ae0cfb69636a86896",
+      "value": 0,
+      "unit": "findings",
+      "breakdown": null
+    },
+    "lean-sorry-axiom": {
+      "direction": "lower-is-better",
+      "definition": "v1:sha256:58767aaa6b6a094e5f9faf5cb76cc73358bc9594ed34b89ae0cfb69636a86896",
+      "value": 0,
+      "unit": "occurrences",
+      "breakdown": null
+    },
+    "lean-theorems": {
+      "direction": "higher-is-better",
+      "definition": "v1:sha256:724f831e7ad61d2b4fb22b560ba9008899b46068e9a0412c7e0238512a9eabf3",
+      "value": 32,
+      "unit": "theorems",
+      "breakdown": null
+    },
+    "passing-tests": {
+      "direction": "higher-is-better",
+      "definition": "v1:sha256:724f831e7ad61d2b4fb22b560ba9008899b46068e9a0412c7e0238512a9eabf3",
+      "value": 58,
+      "unit": "tests",
+      "breakdown": null
+    },
+    "tla-invariants": {
+      "direction": "higher-is-better",
+      "definition": "v1:sha256:724f831e7ad61d2b4fb22b560ba9008899b46068e9a0412c7e0238512a9eabf3",
+      "value": 17,
+      "unit": "invariants",
+      "breakdown": null
+    }
+  }
+}
